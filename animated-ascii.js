@@ -16,13 +16,13 @@
   const BG_RAMP = " .,:;~-";           // characters for the drifting backdrop
   const SCRAMBLE = "!<>-_\\/[]{}=+*^?#%@$&01";
   const FONT = "'Courier New', ui-monospace, Menlo, monospace";
-  const CHAR_ASPECT = 0.6;             // monospace glyph width / height
-  const CHAR_SIZE = 9.5;               // character height in px: smaller = more detail
+  const CHAR_ASPECT = 0.56;            // tighter monospace cell width / height
+  const CHAR_SIZE = 8.5;               // character height in px: finer & tighter grid
   const REVEAL_SECONDS = 3.2;          // ASCII decode reveal length
   // Halftone style (press M to switch): the photo as a fine grid of round dots, big where it's
   // bright and tiny where it's dark, like print under a magnifier.
-  const DOT_PITCH = 7.0;               // distance between dots in px: smaller = more detail
-  const MAX_DOTS = 16000;              // cap, so frames stay 60fps smooth
+  const DOT_PITCH = 5.5;               // distance between dots in px: tighter spacing
+  const MAX_DOTS = 22000;              // cap, so frames stay 60fps smooth
   const ATLAS_SLOT = 24;               // single sprite-atlas slot size in px
   const ATLAS_PAD = 2;                 // transparent margin around each circle to prevent bleed
   const ATLAS_DRAW = ATLAS_SLOT - ATLAS_PAD * 2;
@@ -154,9 +154,9 @@
     vigLayer = document.createElement("canvas");
     vigLayer.width = W; vigLayer.height = H;
     const vc = vigLayer.getContext("2d");
-    const vig = vc.createRadialGradient(W * 0.5, H * 0.5, H * 0.45, W * 0.5, H * 0.5, W * 0.66);
+    const vig = vc.createRadialGradient(W * 0.5, H * 0.5, H * 0.5, W * 0.5, H * 0.5, Math.max(W, H) * 0.75);
     vig.addColorStop(0, "rgba(0,0,0,0)");
-    vig.addColorStop(1, dark ? "rgba(0,0,0,0.58)" : "rgba(0,0,0,0.2)");
+    vig.addColorStop(1, dark ? "rgba(0,0,0,0.36)" : "rgba(0,0,0,0.16)");
     vc.fillStyle = vig;
     vc.fillRect(0, 0, W, H);
   }
@@ -386,32 +386,43 @@
       if (!k.hand) k.lum = spanLum > 0.02 ? clamp((k.lum - lo) / spanLum, 0, 1) : 0.5;
     }
 
-    // Feather only at cutout edges or a gentle 2-cell frame margin on full-scene photos.
-    const FEATHER = hasCutout ? clamp(Math.round(28 / cellH), 2, 5) : 2;
-    const dist = new Float32Array(cols * rows).fill(FEATHER);
-    const queue = [];
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const i = r * cols + c;
-      if (bgMask[i]) { dist[i] = 0; queue.push(i); }
-      else {
-        const edge = Math.min(c + 1, cols - c, r + 1, rows - r);
-        if (edge < FEATHER) { dist[i] = edge; queue.push(i); }
+    // Smooth border feathering: BFS around cutout silhouettes, or aspect-matched rounded-corner
+    // perimeter fade (~40px) on full-scene photos so bright edges melt smoothly into the canvas.
+    if (hasCutout) {
+      const FEATHER = clamp(Math.round(28 / cellH), 2, 5);
+      const dist = new Float32Array(cols * rows).fill(FEATHER);
+      const queue = [];
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (bgMask[i]) { dist[i] = 0; queue.push(i); }
+        else {
+          const edge = Math.min(c + 1, cols - c, r + 1, rows - r);
+          if (edge < FEATHER) { dist[i] = edge; queue.push(i); }
+        }
       }
-    }
-    for (let q = 0; q < queue.length; q++) {
-      const i = queue[q], c = i % cols, r = (i / cols) | 0, d = dist[i] + 1;
-      if (d >= FEATHER) continue;
-      for (const j of [c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1, r > 0 ? i - cols : -1, r < rows - 1 ? i + cols : -1]) {
-        if (j >= 0 && dist[j] > d) { dist[j] = d; queue.push(j); }
+      for (let q = 0; q < queue.length; q++) {
+        const i = queue[q], c = i % cols, r = (i / cols) | 0, d = dist[i] + 1;
+        if (d >= FEATHER) continue;
+        for (const j of [c > 0 ? i - 1 : -1, c < cols - 1 ? i + 1 : -1, r > 0 ? i - cols : -1, r < rows - 1 ? i + cols : -1]) {
+          if (j >= 0 && dist[j] > d) { dist[j] = d; queue.push(j); }
+        }
       }
-    }
-    for (const k of cells) {
-      const f = smooth(0, FEATHER, dist[k.r * cols + k.c]);
-      k.fade = f;
-      if (k.hair) {
-        const loose = f < 0.9;
-        const active = hash(k.strand, 4) > 0.75 || (loose && hash(k.strand, 5) > 0.4);
-        k.sAmp = active ? (0.6 + hash(k.strand, 3) * 0.9) * (0.3 + 0.7 * k.windSide) : 0.08;
+      for (const k of cells) {
+        const f = smooth(0, FEATHER, dist[k.r * cols + k.c]);
+        k.fade = f;
+        if (k.hair) {
+          const loose = f < 0.9;
+          const active = hash(k.strand, 4) > 0.75 || (loose && hash(k.strand, 5) > 0.4);
+          k.sAmp = active ? (0.6 + hash(k.strand, 3) * 0.9) * (0.3 + 0.7 * k.windSide) : 0.08;
+        }
+      }
+    } else {
+      const F = clamp(42 / cellH, 4, Math.min(rows, cols * cellAspect) * 0.25);
+      for (const k of cells) {
+        const dx = Math.min(k.c + 0.5, cols - k.c - 0.5) * cellAspect;
+        const dy = Math.min(k.r + 0.5, rows - k.r - 0.5);
+        const edgeD = F - Math.hypot(Math.max(0, F - dx), Math.max(0, F - dy));
+        k.fade = smooth(0, F, edgeD);
       }
     }
 
@@ -513,16 +524,18 @@
     for (const cell of cells) {
       const { lum, R, G, B } = cell;
       const n = clamp(theme === "dark" ? lum : 1 - lum, 0, 1);
-      const ink = (0.2 + 0.8 * Math.pow(n, 0.85)) * (0.45 + 0.55 * cell.fade);
+      const lift = theme === "dark" ? Math.pow(n, 0.72) : n;
+      const ink = (0.26 + 0.74 * lift) * (0.12 + 0.88 * cell.fade);
       cell.ink = ink;
       cell.ch = cell.wisp || RAMP[clamp(Math.round(ink * (RAMP.length - 1)), 0, RAMP.length - 1)];
 
-      const grey = (R + G + B) / 3, sat = style === "dots" ? 1.22 : 1.35;
+      const grey = (R + G + B) / 3, sat = style === "dots" ? 1.14 : 1.18;
       let r = grey + (R - grey) * sat, g = grey + (G - grey) * sat, b = grey + (B - grey) * sat;
       const m = Math.max(r, g, b, 1);
       const dots = style === "dots";
-      const value = dots ? (theme === "dark" ? Math.min(255, Math.max(m * 1.4 + 42, 85 + 170 * n)) * (0.55 + 0.45 * cell.fade) : 160 - 130 * n)
-                         : theme === "dark" ? 120 + ink * 135 : 110 - ink * 100;
+      const edgeScale = 0.14 + 0.86 * cell.fade;
+      const value = dots ? (theme === "dark" ? Math.min(255, Math.max(m * 1.48 + 46, 105 + 150 * lift)) * edgeScale : (160 - 130 * n) * edgeScale)
+                         : theme === "dark" ? Math.min(255, Math.max(m * 1.45 + 42, 145 + 110 * lift)) * (0.2 + 0.8 * cell.fade) : 110 - ink * 100;
       r = (r / m) * value; g = (g / m) * value; b = (b / m) * value;
 
       if (P.mix > 0) {
@@ -542,9 +555,9 @@
       cell.color = `rgb(${r},${g},${b})`;
       cell.qColor = `rgb(${q(r)},${q(g)},${q(b)})`;
       if (dots) {
-        // Keep dark background details visible as fine pinpoints while scaling highlights up cleanly.
-        const tone = Math.pow(n, 0.62);
-        cell.dotR = cellW * (0.1 + 0.33 * tone) * (0.45 + 0.55 * cell.fade);
+        // Tight halftone packing with smooth fade to zero at image borders.
+        const tone = Math.pow(n, 0.52);
+        cell.dotR = cellW * (0.16 + 0.36 * tone) * cell.fade;
         cell.dotColor = cell.qColor;
       }
     }
@@ -582,8 +595,8 @@
       whiteDotSlot = null;
       const byAscii = new Map();
       for (const cell of cells) {
-        if (cell.ch === " ") continue;
-        const alphaStep = cell.fade > 0.9 ? 1 : Math.max(0.25, Math.round(cell.fade * 4) / 4);
+        if (cell.ch === " " || cell.fade < 0.04) continue;
+        const alphaStep = cell.fade > 0.9 ? 1 : Math.max(0.1, Math.round(cell.fade * 6) / 6);
         const key = `${cell.qColor}|${alphaStep}`;
         let b = byAscii.get(key);
         if (!b) byAscii.set(key, (b = { color: cell.qColor, alpha: alphaStep, cells: [] }));
@@ -765,7 +778,7 @@
     }
     ctx.restore();
 
-    if (dark) drawBloom(W, H, style === "dots" ? 0.24 : 0.48);
+    if (dark) drawBloom(W, H, style === "dots" ? 0.28 : 0.45);
     drawLens(t, dark);
     ctx.restore();
   }
@@ -780,7 +793,7 @@
     const scrambleTick = Math.floor(t * 14);
     const breathSway = Math.sin(t * 0.55) * 1.6 * motion;
 
-    ctx.font = `500 ${cellH * 1.1}px ${FONT}`;
+    ctx.font = `bold ${cellH * 1.32}px ${FONT}`;
     ctx.textBaseline = "top";
     const glowing = [];
 
@@ -1270,8 +1283,8 @@
   function populateSpecimenCells(src) {
     const sw = src.width, sh = src.height, px = src.data;
     const isAscii = style === "ascii";
-    const cCols = isAscii ? 68 : 50;
-    const cRows = isAscii ? 45 : 55;
+    const cCols = isAscii ? 72 : 56;
+    const cRows = isAscii ? 48 : 62;
     specimenGridW = cCols;
     specimenGridH = cRows;
     specimenCells = [];
@@ -1346,7 +1359,7 @@
     if (!specimenCanvas) return;
     const isAscii = style === "ascii";
     if (specimenMeta) {
-      specimenMeta.textContent = isAscii ? "ASCII · 9.5px grid" : "Halftone · 7px pitch";
+      specimenMeta.textContent = isAscii ? "ASCII · 8.5px grid" : "Halftone · 5.5px pitch";
     }
     for (const btn of modeButtons) {
       btn.classList.toggle("is-active", btn.dataset.mode === style);
@@ -1403,7 +1416,7 @@
     const lidLine = -1 + 2.2 * blink;
 
     if (isAscii) {
-      sctx.font = `500 ${Math.max(8, ch * 0.96)}px ${FONT}`;
+      sctx.font = `bold ${Math.max(8, ch * 1.18)}px ${FONT}`;
       sctx.textBaseline = "middle";
       sctx.textAlign = "center";
     }
@@ -1461,8 +1474,8 @@
       if (isAscii) {
         sctx.fillText(drawCh, x, y);
       } else {
-        const sizeTone = dark ? Math.pow(drawLum, 0.68) : Math.pow(1 - drawLum * 0.75, 0.85);
-        const rad = Math.min(cw, ch) * (0.1 + 0.34 * sizeTone) * (0.45 + 0.55 * cell.fade) * (1 + boost * 0.25);
+        const sizeTone = dark ? Math.pow(drawLum, 0.56) : Math.pow(1 - drawLum * 0.75, 0.85);
+        const rad = Math.min(cw, ch) * (0.14 + 0.38 * sizeTone) * (0.45 + 0.55 * cell.fade) * (1 + boost * 0.25);
         if (rad < 0.3) continue;
         sctx.beginPath();
         sctx.arc(x, y, rad, 0, 6.2832);

@@ -75,9 +75,9 @@ In `animated-ascii.js` you can also change:
 
 | Constant | Default | Effect |
 |---|---|---|
-| `DOT_PITCH` | `7.0` | Halftone style: distance between dots in px. Lower = finer |
-| `MAX_DOTS` | `16000` | Halftone style: upper limit on dots, so animation stays 60fps smooth |
-| `CHAR_SIZE` | `9.5` | Character height in px. Lower = more detail, higher = chunkier |
+| `DOT_PITCH` | `5.5` | Halftone style: distance between dots in px. Lower = finer |
+| `MAX_DOTS` | `22000` | Halftone style: upper limit on dots, so animation stays 60fps smooth |
+| `CHAR_SIZE` | `8.5` | Character height in px. Lower = more detail, higher = chunkier |
 | `RAMP` | `"  .:-~=+*?!7%8@0"` | Characters from lightest to densest |
 | `REVEAL_SECONDS` | `3.2` | Length of the ASCII kinetic decode reveal |
 
