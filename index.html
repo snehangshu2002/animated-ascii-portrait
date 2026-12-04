@@ -88,5 +88,17 @@
   <!-- Your own photo + settings (created by tools/embed-photo.js, never committed) -->
   <script src="my-portrait.js" onerror="this.remove()"></script>
   <script src="animated-ascii.js"></script>
+
+  <!-- Vercel Web Analytics (page views only). Loaded only on the deployed https site, so a
+       local copy opened from disk or localhost sends nothing. -->
+  <script>
+    window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+    if (location.protocol === "https:") {
+      const va = document.createElement("script");
+      va.defer = true;
+      va.src = "/_vercel/insights/script.js";
+      document.body.appendChild(va);
+    }
+  </script>
 </body>
 </html>

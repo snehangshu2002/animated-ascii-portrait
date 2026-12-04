@@ -6,6 +6,9 @@ blinks, follows your cursor with its eyes, and lets its hair drift in the wind.
 Plain HTML + CSS + JavaScript on a `<canvas>`. No libraries, no build step, no install, no
 server, and **your photo never leaves your computer**.
 
+**Live demo: [snehangshu2002.runs-on.dev](https://snehangshu2002.runs-on.dev)**
+(the hosted demo counts page views with Vercel Web Analytics; local copies send nothing)
+
 ![Animated ASCII Portrait home screen in Halftone Dots mode](assets/home-dots.png)
 
 ## Screenshots
