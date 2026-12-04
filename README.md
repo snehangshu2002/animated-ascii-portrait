@@ -1,7 +1,7 @@
-# ✨ Animated ASCII Portrait
+# Animated ASCII Portrait
 
-Turn any photo into a **living portrait made of glowing ASCII characters**: it breathes,
-blinks, follows your cursor with its eyes, and its hair blows in the wind, strand by strand.
+Turn any photo into a **living halftone or ASCII character portrait**: it breathes,
+blinks, follows your cursor with its eyes, and lets its hair drift in the wind.
 
 Plain HTML + CSS + JavaScript on a `<canvas>`. No libraries, no build step, no install, no
 server, and **your photo never leaves your computer**.
@@ -63,17 +63,22 @@ In `animated-ascii.js` you can also change:
 
 | Constant | Default | Effect |
 |---|---|---|
+| `DOT_PITCH` | `7.0` | Halftone style: distance between dots in px. Lower = finer |
+| `MAX_DOTS` | `16000` | Halftone style: upper limit on dots, so animation stays 60fps smooth |
 | `CHAR_SIZE` | `9.5` | Character height in px. Lower = more detail, higher = chunkier |
-| `RAMP` | `" .:-~=+*?!7%8@0"` | Characters from lightest to densest |
-| `REVEAL_SECONDS` | `3.4` | Length of the opening reveal |
+| `RAMP` | `"  .:-~=+*?!7%8@0"` | Characters from lightest to densest |
+| `REVEAL_SECONDS` | `3.2` | Length of the ASCII kinetic decode reveal |
 
 ## Tips for the best result
 
-- **Background:** a plain white/light backdrop or a cut-out PNG with transparency works best.
-  The background is removed automatically, and loose flyaway hairs over it are kept as faint strokes.
-- **Lighting:** an evenly lit face with a clear contrast against the hair.
-- **Framing:** head and shoulders, face roughly in the upper middle. Landscape or portrait both work.
-- **Size:** around 700–1200 px wide is plenty; bigger photos just make `my-portrait.js` larger.
+- **Image formats & framing:** Supports JPG, PNG, WebP, AVIF, GIF, BMP, and SVG. Both portrait
+  and landscape aspect ratios fit cleanly inside the viewport without cropping.
+- **Background:** Transparent PNG/WebP cutouts and genuinely uniform flat studio backdrops (in
+  ASCII mode) are removed automatically; full-scene photos (bokeh, landscapes, nature) preserve
+  all background details with a gentle edge feather.
+- **Lighting:** An evenly lit subject with clear tonal separation gives the crispest dot and
+  character detail.
+- **Size:** Around 700–1200 px wide is plenty; bigger photos just make `my-portrait.js` larger.
 
 ## Controls
 
@@ -84,21 +89,28 @@ In `animated-ascii.js` you can also change:
 | `C` | Set-up: click eyes and chin |
 | `D` | Show the photo and all settings as green shapes |
 | `T` | Switch between dark (colour on black) and paper (colour ink on white) |
+| `M` | Switch style: halftone dots (default) or ASCII characters |
 | `P` | Cycle colour grades: Natural (your photo's own colours), Aurora, Ember, Ice, Phosphor, Rose |
 | `S` | Save the current frame as a PNG |
-| `R` | Replay the reveal |
+| `R` | Replay the intro |
 | Drop a photo | Load a different photo instantly |
 
 ## What's alive
 
-- **Cinematic, borderless scene**: fills the window, fades in from black, starts close on the
-  eyes and pulls back; the portrait's edges feather into a drifting ASCII backdrop with a beam
-  of light, vignette, film grain and a soft glow
-- **Decoding reveal**: characters scramble, then settle, from the face outwards
+- **Interactive home screen specimen**: live studio portrait preview in a Graphite darkroom layout
+  with a `Dots` / `ASCII` switcher, blinking, gaze tracking, and cursor ripples before you pick a photo
+- **Two styles** (press `M`): perceptual **halftone dots** sized from shadow pinpoints to bold
+  highlights, or classic **ASCII characters**
+- **Orbital vortex intro** (halftone): dots sweep inward into a rotating 3-arm ring, then release
+  radially outward into place with smooth angular deceleration
+- **Kinetic cipher-decode reveal** (ASCII): characters drop in along a diagonal/radial wave,
+  scramble through cipher glyphs, flash at the decoding wavefront, and lock into the image
+- **Smooth 60fps rendering**: single GPU dot texture atlas, pre-baked backdrop glyph atlas,
+  two-step bilinear bloom, cached radial background/vignette layers, and frame-rate-independent
+  cursor/gaze smoothing
 - **Breathing**: the lower body rises, widens slightly and sways
-- **Hair in the wind**: only some strands catch the wind (plus loose flyaways), pushed in the
-  `wind` direction and settling back, like real hair
-- **Flyaway hairs**: thin strands over the background drawn as faint `- / | \ ~` strokes
+- **Hair in the wind**: when calibrated as a portrait (`C`), wind-catching strands and flyaways
+  sway naturally in the `wind` direction
 - **Blinking** and **eyes that follow** your cursor
 - **Fingers**: each finger gets a bright core, a dark gap from its neighbour and a glint
 - **Shimmer**, dust, cursor ripples and click ripples; respects "reduce motion"
@@ -124,14 +136,15 @@ In `animated-ascii.js` you can also change:
 
 ## How it works
 
-1. The photo is drawn onto a tiny hidden canvas, one pixel per character.
-2. Each pixel's brightness (with a local-contrast boost) picks a bold character from
-   ` .:-~=+*?!7%8@0`: hair becomes light strokes, skin becomes solid `8 @ 0`. Each character
-   takes the photo's own colour, and a blurred copy on top makes it glow.
-3. The background (transparent, or white connected to the photo's edge) is removed, and the
-   characters near the edge fade out over ~60px so there's no visible border.
-4. Every frame, each character gets small offsets for breathing, hair, cursor and ripples; eye
-   characters are swapped to move the pupils and close the lids.
+1. The image is fit cleanly inside the viewport and sampled onto a hidden canvas using a fast
+   summed-area table for balanced local contrast without haloing dark backgrounds.
+2. **Halftone dots** map brightness to dot area (`pow(n, 0.62)`) and blit from a single pre-baked
+   GPU texture atlas; **ASCII mode** maps tone to `"  .:-~=+*?!7%8@0"` and groups cells into
+   quantized color/alpha buckets.
+3. Transparent borders and uniform flat studio backdrops (in ASCII mode) are flood-filled cleanly,
+   while full-scene photos keep every pixel with a gentle edge feather.
+4. Every frame uses cached gradient layers, two-step bilinear bloom, and delta-time-normalized
+   interpolation for breathing, hair sway, gaze tracking, blinking, and ripples.
 
 ## License
 
