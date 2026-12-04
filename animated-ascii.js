@@ -77,9 +77,8 @@
   let bgLayer = null;
   let vigLayer = null;
   let needsStartReset = false;
-  let startTime = performance.now();
-  let lastNow = startTime;
-  let hiddenAt = 0;
+  let animTime = 0;      // seconds of animation played; advanced by clamped frame deltas
+  let lastNow = performance.now();
   let debug = false;
 
   // Mouse: raw position, a smoothed position that glides after it, and a 0..1
@@ -130,6 +129,126 @@
     whiteDotSlot = stamp(list.length, glowColor);
     dotAtlas = atlas;
   }
+
+  // ---------- WebGL dot batcher ----------
+  // Each dot is one antialiased point sprite; base dots fill the buffer from the front and glow
+  // highlights from the back, so the whole layer is two drawArrays calls and one buffer upload.
+  const DOT_FILL = (ATLAS_DRAW / 2 - 0.6) / (ATLAS_DRAW / 2);   // circle size inside the 2D sprite slot
+  const WHITE_RGB = [255, 255, 255];
+  const BLINK_DARK = [28 / 255, 20 / 255, 16 / 255];
+  const BLINK_PAPER = [17 / 255, 17 / 255, 17 / 255];
+  const dotGL = (() => {
+    const STRIDE = 7;   // x, y, radius, r, g, b, alpha
+    const VS = `
+      attribute vec3 aGeom;
+      attribute vec4 aColor;
+      uniform vec4 uXf;    // 2D transform scale (a, d) and translate (e, f) in device pixels
+      uniform vec2 uRes;
+      varying vec4 vColor;
+      varying float vR;
+      varying float vSize;
+      void main() {
+        vec2 p = aGeom.xy * uXf.xy + uXf.zw;
+        vR = aGeom.z * uXf.x;
+        vSize = 2.0 * vR + 2.0;
+        gl_PointSize = vSize;
+        vColor = aColor;
+        vec2 clip = p / uRes * 2.0 - 1.0;
+        gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+      }`;
+    const FS = `
+      precision mediump float;
+      varying vec4 vColor;
+      varying float vR;
+      varying float vSize;
+      void main() {
+        float d = length(gl_PointCoord - 0.5) * vSize;
+        float a = clamp(vR - d + 0.5, 0.0, 1.0) * vColor.a;
+        if (a <= 0.0) discard;
+        gl_FragColor = vec4(vColor.rgb * a, a);
+      }`;
+    let glc = null, gl = null, buf = null, uXf = null, uRes = null, failed = false;
+    let data = new Float32Array(0), cap = 0, gpuCap = 0, nBase = 0, nGlow = 0;
+
+    function setup() {
+      gl = glc.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
+      if (!gl) { failed = true; return; }
+      const compile = (type, src) => {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src); gl.compileShader(s);
+        return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+      };
+      const vs = compile(gl.VERTEX_SHADER, VS), fs = compile(gl.FRAGMENT_SHADER, FS);
+      const prog = gl.createProgram();
+      if (vs && fs) { gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog); }
+      const maxPoint = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
+      if (!vs || !fs || !gl.getProgramParameter(prog, gl.LINK_STATUS) || maxPoint < 32) { gl = null; failed = true; return; }
+      gl.useProgram(prog);
+      buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      const aGeom = gl.getAttribLocation(prog, "aGeom"), aColor = gl.getAttribLocation(prog, "aColor");
+      gl.enableVertexAttribArray(aGeom);
+      gl.enableVertexAttribArray(aColor);
+      gl.vertexAttribPointer(aGeom, 3, gl.FLOAT, false, STRIDE * 4, 0);
+      gl.vertexAttribPointer(aColor, 4, gl.FLOAT, false, STRIDE * 4, 12);
+      uXf = gl.getUniformLocation(prog, "uXf");
+      uRes = gl.getUniformLocation(prog, "uRes");
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.clearColor(0, 0, 0, 0);
+      gpuCap = 0;
+    }
+
+    return {
+      ready(count) {
+        if (failed) return false;
+        if (!glc) {
+          glc = document.createElement("canvas");
+          glc.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = null; });
+          glc.addEventListener("webglcontextrestored", setup);
+          setup();
+        }
+        if (!gl) return false;
+        const need = count * 2 + 64;   // every dot may also emit one glow sprite
+        if (need > cap) { cap = need; data = new Float32Array(cap * STRIDE); }
+        return true;
+      },
+      begin() { nBase = 0; nGlow = 0; },
+      dot(x, y, r, cr, cg, cb) {
+        if (nBase + nGlow >= cap) return;
+        const o = nBase++ * STRIDE;
+        data[o] = x; data[o + 1] = y; data[o + 2] = r;
+        data[o + 3] = cr; data[o + 4] = cg; data[o + 5] = cb; data[o + 6] = 1;
+      },
+      glow(x, y, r, cr, cg, cb, a) {
+        if (nBase + nGlow >= cap) return;
+        const o = (cap - ++nGlow) * STRIDE;
+        data[o] = x; data[o + 1] = y; data[o + 2] = r;
+        data[o + 3] = cr; data[o + 4] = cg; data[o + 5] = cb; data[o + 6] = a;
+      },
+      // Render the batch under ctx's current transform and paint it onto ctx in one drawImage.
+      flush(target, w, h) {
+        if (!gl) return;
+        if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; }
+        gl.viewport(0, 0, w, h);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        if (nBase + nGlow > 0) {
+          const m = target.getTransform();
+          gl.uniform4f(uXf, m.a, m.d, m.e, m.f);
+          gl.uniform2f(uRes, w, h);
+          if (gpuCap !== cap) { gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW); gpuCap = cap; }
+          if (nBase) gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, nBase * STRIDE));
+          if (nGlow) gl.bufferSubData(gl.ARRAY_BUFFER, (cap - nGlow) * STRIDE * 4, data.subarray((cap - nGlow) * STRIDE));
+          if (nBase) gl.drawArrays(gl.POINTS, 0, nBase);
+          if (nGlow) gl.drawArrays(gl.POINTS, cap - nGlow, nGlow);
+        }
+        target.save();
+        target.setTransform(1, 0, 0, 1, 0, 0);
+        target.drawImage(glc, 0, 0);
+        target.restore();
+      },
+    };
+  })();
 
   function buildCachedLayers() {
     const W = Math.max(1, stage.w || window.innerWidth);
@@ -308,6 +427,15 @@
     const hasPortrait = Array.isArray(settings.eyes) && settings.eyes.length > 0;
     const face = settings.face || { x: 0.5, y: 0.44, w: 0.22, h: 0.28 };
     const fcx = face.x * cols, fcy = face.y * rows;
+    const fw = Math.max(face.w || 0.22, 0.05) * cols;
+    const fh = Math.max(face.h || 0.28, 0.05) * rows;
+    const eyeZones = (settings.eyes || []).map((e) => ({
+      x: e.x, y: e.y, rx: Math.max(e.w * 0.72, 0.04), ryTop: Math.max(e.h * 1.45, 0.05), ryBot: Math.max(e.h * 0.75, 0.03),
+    }));
+    const inEyeZone = (nx, ny) => eyeZones.some((z) => {
+      const ry = ny < z.y ? z.ryTop : z.ryBot;
+      return Math.hypot((nx - z.x) / z.rx, (ny - z.y) / ry) <= 1;
+    });
     const detailGain = hasPortrait ? 1.15 : 0.55;
     cells = []; grid = Array.from({ length: rows }, () => new Array(cols).fill(null));
 
@@ -324,11 +452,11 @@
         const lum = clamp(base + detail * detailGain, 0, 1);
 
         const cell = { c, r, R, G, B, lum };
-        const fd = Math.hypot((c - fcx) / (face.w * cols), (r - fcy) / (face.h * rows));
+        const fd = Math.hypot((c - fcx) / fw, (r - fcy) / fh);
         const dn = clamp(Math.hypot((c - fcx) / (cols * 0.5 || 1), (r - fcy) / (rows * 0.5 || 1)), 0, 1.4);
         const onBody = (settings.body || []).some((poly) => pointInPoly(c / cols, r / rows, poly));
-        cell.hair = hasPortrait && fd > 1 && lum < 0.33 && !onBody
-          ? clamp((fd - 1) * 1.4, 0, 1) * smooth(fcy - face.h * rows, rows * 0.7, r)
+        cell.hair = hasPortrait && fd > 1 && lum < 0.33 && !onBody && !inEyeZone(c / cols, r / rows)
+          ? clamp((fd - 1) * 1.4, 0, 1) * smooth(fcy - fh, rows * 0.7, r)
           : 0;
         cell.body = r / rows;
         // Diagonal + radial reveal wave across the full image over ~2.1s, plus 0.95s decode per glyph.
@@ -408,13 +536,7 @@
         }
       }
       for (const k of cells) {
-        const f = smooth(0, FEATHER, dist[k.r * cols + k.c]);
-        k.fade = f;
-        if (k.hair) {
-          const loose = f < 0.9;
-          const active = hash(k.strand, 4) > 0.75 || (loose && hash(k.strand, 5) > 0.4);
-          k.sAmp = active ? (0.6 + hash(k.strand, 3) * 0.9) * (0.3 + 0.7 * k.windSide) : 0.08;
-        }
+        k.fade = smooth(0, FEATHER, dist[k.r * cols + k.c]);
       }
     } else {
       const F = clamp(42 / cellH, 4, Math.min(rows, cols * cellAspect) * 0.25);
@@ -423,6 +545,19 @@
         const dy = Math.min(k.r + 0.5, rows - k.r - 0.5);
         const edgeD = F - Math.hypot(Math.max(0, F - dx), Math.max(0, F - dy));
         k.fade = smooth(0, F, edgeD);
+      }
+    }
+
+    // Ensure every hair cell has a finite sway amplitude regardless of cutout vs full-scene mode.
+    for (const k of cells) {
+      if (!k.hair) continue;
+      if (hasCutout) {
+        const loose = k.fade < 0.9;
+        const active = hash(k.strand, 4) > 0.75 || (loose && hash(k.strand, 5) > 0.4);
+        k.sAmp = active ? (0.6 + hash(k.strand, 3) * 0.9) * (0.3 + 0.7 * k.windSide) : 0.08;
+      } else {
+        const active = hash(k.strand, 4) > 0.78;
+        k.sAmp = active ? (0.28 + hash(k.strand, 3) * 0.45) * (0.3 + 0.7 * k.windSide) : 0.05;
       }
     }
 
@@ -559,6 +694,7 @@
         const tone = Math.pow(n, 0.52);
         cell.dotR = cellW * (0.16 + 0.36 * tone) * cell.fade;
         cell.dotColor = cell.qColor;
+        cell.gr = q(r) / 255; cell.gg = q(g) / 255; cell.gb = q(b) / 255;   // same colour for the WebGL path
       }
     }
 
@@ -624,17 +760,30 @@
 
   function buildEyes() {
     eyes = (settings.eyes || []).map((e) => {
-      const cx = e.x * cols, cy = e.y * rows, rx = (e.w * cols) / 2, ry = Math.max((e.h * rows) / 2, 1.5);
+      const cx = e.x * cols, cy = e.y * rows, rx = Math.max((e.w * cols) / 2, 1.5), ry = Math.max((e.h * rows) / 2, 1.5);
       const list = [];
       for (let r = Math.floor(cy - ry); r <= Math.ceil(cy + ry); r++) {
         for (let c = Math.floor(cx - rx); c <= Math.ceil(cx + rx); c++) {
           const cell = grid[r] && grid[r][c];
           if (!cell) continue;
           const u = (c - cx) / rx, v = (r - cy) / ry;
-          if (u * u + v * v <= 1) { cell.eye = { u, v }; list.push(cell); }
+          if (u * u + v * v <= 1) {
+            cell.hair = 0;
+            cell.eye = { u, v };
+            list.push(cell);
+          }
         }
       }
-      const lid = grid[Math.round(cy - ry - 1.5)]?.[Math.round(cx)] || list[0];
+      // Sample nearby upper-lid skin just above lashes so dark eyelashes do not black out blinks.
+      let lid = null;
+      for (let dr = 1; dr <= 3; dr++) {
+        const rr = Math.round(cy - ry - dr);
+        for (let dc = -1; dc <= 1; dc++) {
+          const cand = grid[rr]?.[Math.round(cx) + dc];
+          if (cand && (!lid || cand.lum > lid.lum)) lid = cand;
+        }
+      }
+      lid = lid || list[0] || null;
       for (const cell of list) cell.eye.lid = lid;
       return { cells: list, cx, cy, rx, ry };
     });
@@ -662,14 +811,17 @@
     }
 
     if (needsStartReset) {
-      startTime = now;
+      animTime = 0;
       lastNow = now;
       needsStartReset = false;
     }
     const dt = clamp((now - lastNow) / 1000, 0.001, 0.05);
     lastNow = now;
+    // Advance by the clamped frame delta (not wall-clock time), so a slow or dropped frame
+    // slows the motion for an instant instead of making every dot jump ahead.
+    animTime += dt;
     const W = window.innerWidth, H = window.innerHeight;
-    const t = (now - startTime) / 1000;
+    const t = animTime;
     const motion = calib && !calib.done ? 0 : reduceMotion ? 0.2 : 1;
     const dark = theme === "dark";
     const S = stage;
@@ -904,7 +1056,8 @@
         if (p >= 1) {
           const src = grid[cell.r - gy]?.[cell.c - gx];
           if (src && src.eye && Math.abs(cell.eye.u) < 0.85) { ch = src.ch; color = src.color; }
-          if (cell.eye.v < lidLine - 0.35) { ch = cell.eye.lid.ch; color = cell.eye.lid.color; }
+          const lid = cell.eye.lid;
+          if (lid && cell.eye.v < lidLine - 0.35) { ch = lid.ch; color = lid.color; }
           else if (cell.eye.v < lidLine + 0.35 && blink > 0.05) { ch = "-"; color = dark ? "#2a2a2a" : "#111"; }
         } else {
           const ep = easeOut(p);
@@ -1014,6 +1167,65 @@
       if (G > 0.04) glow[Math.min(5, (G * 6) | 0)].push(X, Y, RAD);
     };
 
+    // Fast path: all dots and their glow in one WebGL batch, composited with a single drawImage.
+    // Canvas2D needs one drawImage per dot (~15-40k calls a frame), which is what made the intro stutter.
+    if (dotGL.ready(cells.length)) {
+      const gc = dark ? P.glow : WHITE_RGB;
+      const gr = gc[0] / 255, gg = gc[1] / 255, gb = gc[2] / 255;
+      const pushGlow = (r) => {
+        if (G > 0.04) dotGL.glow(X, Y, r, gr, gg, gb, ((Math.min(5, (G * 6) | 0) + 0.5) / 6) * 0.72);
+      };
+      dotGL.begin();
+      for (const cell of cells) {
+        if (cell.eye) continue;
+        place(cell);
+        if (RAD < 0.25) continue;
+        const r = RAD * DOT_FILL;
+        dotGL.dot(X, Y, r, cell.gr, cell.gg, cell.gb);
+        pushGlow(r);
+      }
+      for (const e of eyes) {
+        const sx = Math.round(gaze.x * Math.max(2, e.rx * 0.3)), sy = Math.round(gaze.y * Math.max(1, e.ry * 0.25));
+        const lidLine = -1 + 2.2 * blink;
+        for (const cell of e.cells) {
+          place(cell);
+          let src = cell, rad = RAD, closed = false;
+          const scale = cell.dotR > 0 ? RAD / cell.dotR : 1;
+          if (K >= 1) {
+            const look = grid[cell.r - sy]?.[cell.c - sx];
+            if (look && look.eye && Math.abs(cell.eye.u) < 0.85) { src = look; rad = look.dotR * scale; }
+            const lid = cell.eye.lid;
+            if (lid && cell.eye.v < lidLine - 0.35) { src = lid; rad = lid.dotR * scale; }
+            else if (cell.eye.v < lidLine + 0.35 && blink > 0.05) { closed = true; rad = cellW * 0.34; }
+          }
+          if (rad < 0.25) continue;
+          if (closed) {
+            const k = dark ? BLINK_DARK : BLINK_PAPER;
+            dotGL.dot(X, Y, rad, k[0], k[1], k[2]);
+          } else {
+            dotGL.dot(X, Y, rad, src.gr, src.gg, src.gb);
+          }
+          pushGlow(rad);
+        }
+      }
+      dotGL.flush(ctx, canvas.width, canvas.height);
+    } else {
+      drawDots2D();
+    }
+
+    if (pres > 0.01 && dark) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const sg = ctx.createRadialGradient(mx, my, 0, mx, my, RR * 0.8);
+      sg.addColorStop(0, rgba(P.glow, 0.26 * pres));
+      sg.addColorStop(1, rgba(P.glow, 0));
+      ctx.fillStyle = sg;
+      ctx.fillRect(mx - RR, my - RR, RR * 2, RR * 2);
+      ctx.restore();
+    }
+
+    // Fallback when WebGL is unavailable: sprite-atlas drawImage per dot.
+    function drawDots2D() {
     if (dotAtlas) {
       for (const b of buckets) {
         const sx = b.sx, sy = b.sy;
@@ -1035,14 +1247,15 @@
       for (const cell of e.cells) {
         place(cell);
         let color = cell.dotColor, rad = RAD;
+        const scale = cell.dotR > 0 ? RAD / cell.dotR : 1;
         if (K >= 1) {
           const src = grid[cell.r - sy]?.[cell.c - sx];
-          if (src && src.eye && Math.abs(cell.eye.u) < 0.85) { color = src.dotColor; rad = RAD * (src.dotR / cell.dotR); }
+          if (src && src.eye && Math.abs(cell.eye.u) < 0.85) { color = src.dotColor; rad = src.dotR * scale; }
           const lid = cell.eye.lid;
-          if (cell.eye.v < lidLine - 0.35) { color = lid.dotColor; rad = RAD * (lid.dotR / cell.dotR); }
+          if (lid && cell.eye.v < lidLine - 0.35) { color = lid.dotColor; rad = lid.dotR * scale; }
           else if (cell.eye.v < lidLine + 0.35 && blink > 0.05) { color = dark ? "#1c1410" : "#111"; rad = cellW * 0.34; }
         }
-        if (rad < 0.35) continue;
+        if (rad < 0.25) continue;
         ctx.fillStyle = color;
         ctx.beginPath(); ctx.arc(X, Y, rad, 0, 6.2832); ctx.fill();
         keepGlow();
@@ -1063,16 +1276,6 @@
       }
       ctx.globalAlpha = 1;
     }
-
-    if (pres > 0.01 && dark) {
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      const sg = ctx.createRadialGradient(mx, my, 0, mx, my, RR * 0.8);
-      sg.addColorStop(0, rgba(P.glow, 0.26 * pres));
-      sg.addColorStop(1, rgba(P.glow, 0));
-      ctx.fillStyle = sg;
-      ctx.fillRect(mx - RR, my - RR, RR * 2, RR * 2);
-      ctx.restore();
     }
   }
 
@@ -1531,7 +1734,7 @@
   function startCalib() {
     if (!image) return;
     calib = { pts: [] };
-    startTime = performance.now() - 60000;
+    animTime = 60;
     showToast(`Set-up 1/3: click ${CALIB_STEPS[0]}. <span class="dim">(Esc to cancel)</span>`);
   }
   function calibClick(x, y) {
@@ -1539,11 +1742,12 @@
     const n = calib.pts.length;
     if (n < 3) { showToast(`Set-up ${n + 1}/3: click ${CALIB_STEPS[n]}.`); return; }
     const [[lx, ly], [rx, ry], [, chinY]] = calib.pts;
-    const dx = Math.abs(rx - lx), eyeY = (ly + ry) / 2, aspect = image.width / image.height;
+    const dx = Math.max(Math.abs(rx - lx), 0.06), eyeY = (ly + ry) / 2, aspect = image.width / image.height;
     const r3 = (v) => Math.round(v * 1000) / 1000;
     const ew = r3(dx * 0.45), eh = r3(dx * 0.45 * aspect * 0.42);
     const eyesSet = [{ x: r3(lx), y: r3(ly), w: ew, h: eh }, { x: r3(rx), y: r3(ry), w: ew, h: eh }];
-    const faceSet = { x: r3((lx + rx) / 2), y: r3(eyeY + (chinY - eyeY) * 0.25), w: r3(dx), h: r3((chinY - eyeY) * 0.83) };
+    const chinDist = Math.max(chinY - eyeY, dx * aspect * 0.75);
+    const faceSet = { x: r3((lx + rx) / 2), y: r3(eyeY + chinDist * 0.25), w: r3(Math.max(dx * 1.12, 0.1)), h: r3(chinDist * 0.83) };
     settings = Object.assign({}, settings, { eyes: eyesSet, face: faceSet });
     calib = null;
     build();
@@ -1567,17 +1771,12 @@
     if (calib && calib.done) { calib = null; showToast(""); return; }
     if (calib) { calibClick(e.clientX, e.clientY); return; }
     setMouse(e.clientX, e.clientY);
-    ripples.push({ x: e.clientX, y: e.clientY, t: (performance.now() - startTime) / 1000 });
+    ripples.push({ x: e.clientX, y: e.clientY, t: animTime });
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      hiddenAt = performance.now();
-    } else if (hiddenAt) {
-      startTime += performance.now() - hiddenAt;
-      hiddenAt = 0;
-      lastNow = performance.now();
-    }
+    // Animation time only advances while frames run, so just restart the frame delta.
+    if (!document.hidden) lastNow = performance.now();
   });
 
   window.addEventListener("keydown", (e) => {
