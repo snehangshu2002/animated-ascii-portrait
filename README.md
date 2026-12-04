@@ -6,9 +6,6 @@ blinks, follows your cursor with its eyes, and lets its hair drift in the wind.
 Plain HTML + CSS + JavaScript on a `<canvas>`. No libraries, no build step, no install, no
 server, and **your photo never leaves your computer**.
 
-Follow [@pranjal.samaiya](https://www.instagram.com/pranjal.samaiya/) on Instagram for more builds like this.
-Original project by [@aiwithaarzoo](https://github.com/aiwithaarzoo/animated-ASCII-portrait).
-
 ![Animated ASCII Portrait home screen in Halftone Dots mode](assets/home-dots.png)
 
 ## Screenshots
