@@ -9,6 +9,18 @@ server, and **your photo never leaves your computer**.
 Follow [@pranjal.samaiya](https://www.instagram.com/pranjal.samaiya/) on Instagram for more builds like this.
 Original project by [@aiwithaarzoo](https://github.com/aiwithaarzoo/animated-ASCII-portrait).
 
+![Animated ASCII Portrait home screen in Halftone Dots mode](assets/home-dots.png)
+
+## Screenshots
+
+| Home screen (ASCII specimen) | Home screen (Paper theme) |
+|---|---|
+| ![Home screen ASCII specimen](assets/home-ascii.png) | ![Home screen Paper light theme](assets/home-paper.png) |
+
+| Halftone Dots mode | ASCII Characters mode |
+|---|---|
+| ![Halftone Dots render](assets/halftone-dots.png) | ![ASCII Characters render](assets/ascii-mode.png) |
+
 ---
 
 ## 1. Try it in 30 seconds

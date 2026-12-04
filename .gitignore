@@ -5,3 +5,7 @@ my-portrait.js
 *.png
 *.webp
 *.heic
+
+# Keep project README screenshots tracked while ignoring personal photos elsewhere
+!assets/
+!assets/*.png
