@@ -27,6 +27,30 @@
 
   let settings = window.PORTRAIT_SETTINGS || {};
   let theme = localStorage.getItem("ascii-theme") || "dark"; // "dark" | "paper"
+
+  // Colour grades (press P to cycle). Each maps tone → colour like a film LUT:
+  // shadow / mid / highlight colours, how strongly they replace the photo's own colours (mix),
+  // a key light from one side (warm) against a cool fill from the other, and the scene colours.
+  const PALETTES = [
+    // Natural = the photo's own colours, untouched. The others are optional tints.
+    { name: "Natural", mix: 0, shadow: [0, 0, 0], mid: [0, 0, 0], high: [0, 0, 0],
+      key: [255, 255, 255], fill: [255, 255, 255], accent: [210, 210, 210], bg: [6, 6, 6], glow: [255, 255, 255] },
+    { name: "Aurora", mix: 0.55, shadow: [46, 92, 255], mid: [160, 112, 255], high: [255, 228, 196],
+      key: [255, 170, 110], fill: [70, 140, 255], accent: [176, 150, 255], bg: [14, 10, 32], glow: [235, 225, 255] },
+    { name: "Ember", mix: 0.7, shadow: [120, 18, 42], mid: [255, 104, 46], high: [255, 236, 180],
+      key: [255, 190, 90], fill: [180, 40, 90], accent: [255, 130, 70], bg: [24, 8, 6], glow: [255, 230, 200] },
+    { name: "Ice", mix: 0.72, shadow: [24, 56, 140], mid: [80, 178, 255], high: [236, 250, 255],
+      key: [200, 245, 255], fill: [60, 90, 220], accent: [110, 200, 255], bg: [4, 14, 26], glow: [220, 245, 255] },
+    { name: "Phosphor", mix: 0.88, shadow: [0, 70, 36], mid: [40, 224, 120], high: [210, 255, 220],
+      key: [180, 255, 160], fill: [0, 140, 110], accent: [70, 255, 150], bg: [2, 14, 8], glow: [200, 255, 215] },
+    { name: "Rose", mix: 0.6, shadow: [90, 30, 120], mid: [255, 100, 170], high: [255, 232, 236],
+      key: [255, 200, 170], fill: [150, 80, 255], accent: [255, 120, 190], bg: [22, 6, 20], glow: [255, 230, 240] },
+  ];
+  let paletteIndex = 0;
+  try { paletteIndex = clampIndex(parseInt(localStorage.getItem("ascii-palette-v2") || "0", 10)); } catch (e) { /* storage blocked */ }
+  function clampIndex(i) { return Number.isFinite(i) ? ((i % PALETTES.length) + PALETTES.length) % PALETTES.length : 0; }
+  const pal = () => (theme === "dark" ? PALETTES[paletteIndex] : PALETTES[0]);
+  const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
   let image = null;
   let cells = [];        // every visible character of the portrait
   let grid = [];         // grid[row][col] -> cell or null
@@ -331,7 +355,25 @@
       let r = grey + (R - grey) * sat, g = grey + (G - grey) * sat, b = grey + (B - grey) * sat;
       const m = Math.max(r, g, b, 1);
       const value = theme === "dark" ? 120 + ink * 135 : 110 - ink * 100;
-      r = clamp((r / m) * value, 0, 255) | 0; g = clamp((g / m) * value, 0, 255) | 0; b = clamp((b / m) * value, 0, 255) | 0;
+      r = (r / m) * value; g = (g / m) * value; b = (b / m) * value;
+
+      // Colour grade: blend toward a tone-mapped palette colour, then a warm key light
+      // from the right and a cool fill from the left, like two-light studio lighting.
+      const P = pal();
+      if (P.mix > 0) {
+        const lo = ink < 0.5 ? P.shadow : P.mid, hi = ink < 0.5 ? P.mid : P.high;
+        const k = smooth(0, 1, ink < 0.5 ? ink * 2 : ink * 2 - 1);
+        let mr = lo[0] + (hi[0] - lo[0]) * k, mg = lo[1] + (hi[1] - lo[1]) * k, mb = lo[2] + (hi[2] - lo[2]) * k;
+        const side = cols > 1 ? cell.c / (cols - 1) : 0.5;              // 0 = left, 1 = right
+        const keyAmt = smooth(0.45, 1, side) * 0.35, fillAmt = smooth(0.55, 0, side) * 0.3;
+        mr += (P.key[0] - mr) * keyAmt + (P.fill[0] - mr) * fillAmt;
+        mg += (P.key[1] - mg) * keyAmt + (P.fill[1] - mg) * fillAmt;
+        mb += (P.key[2] - mb) * keyAmt + (P.fill[2] - mb) * fillAmt;
+        const mm = Math.max(mr, mg, mb, 1);
+        mr = (mr / mm) * value; mg = (mg / mm) * value; mb = (mb / mm) * value;
+        r += (mr - r) * P.mix; g += (mg - g) * P.mix; b += (mb - b) * P.mix;
+      }
+      r = clamp(r, 0, 255) | 0; g = clamp(g, 0, 255) | 0; b = clamp(b, 0, 255) | 0;
       cell.color = `rgb(${r},${g},${b})`;
     }
     // Film grain texture, made once.
@@ -389,7 +431,15 @@
     ctx.fillRect(0, 0, W, H);
     ctx.save();
     ctx.beginPath(); ctx.rect(S.x, S.y, S.w, S.h); ctx.clip();
-    ctx.fillStyle = dark ? "#050505" : "#f2f2f2";
+    const P = pal();
+    if (dark) {
+      // Deep graded backdrop: palette colour pooled behind the portrait, falling to black.
+      const bgGrad = ctx.createRadialGradient(S.x + S.w * 0.5, S.y + S.h * 0.38, 0, S.x + S.w * 0.5, S.y + S.h * 0.45, Math.max(S.w, S.h) * 0.75);
+      bgGrad.addColorStop(0, rgba(P.bg.map((v) => v * 1.25), 1));
+      bgGrad.addColorStop(0.5, rgba(P.bg.map((v) => v * 0.6), 1));
+      bgGrad.addColorStop(1, "#020203");
+      ctx.fillStyle = bgGrad;
+    } else ctx.fillStyle = "#f2f2f2";
     ctx.fillRect(S.x, S.y, S.w, S.h);
     if (!cells.length) { ctx.restore(); return; }
 
@@ -421,10 +471,24 @@
     const [mx, my] = toWorld(mouse.sx, mouse.sy);
     const R = mouseRadius / zoom, pres = mouse.presence;
 
+    // Halo: a soft light behind the head that swells gently with each breath.
+    if (dark) {
+      const fh = Math.max(Math.abs(face.h || 0.28), 0.12);   // a reversed chin click can make h negative
+      const hx = offsetX + face.x * cols * cellW, hy = offsetY + (face.y - fh * 0.35) * rows * cellH;
+      const hr = fh * rows * cellH * 1.7 * (1 + breathe * 0.03);
+      const halo = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
+      const ha = 0.13 * smooth(0.3, 2.5, t);
+      halo.addColorStop(0, rgba(P.accent, ha));
+      halo.addColorStop(0.4, rgba(P.accent, ha * 0.35));
+      halo.addColorStop(1, rgba(P.accent, 0));
+      ctx.fillStyle = halo;
+      ctx.fillRect(hx - hr, hy - hr, hr * 2, hr * 2);
+    }
+
     // Soft spotlight under the cursor.
     if (pres > 0.01) {
       const spot = ctx.createRadialGradient(mx, my, 0, mx, my, R * 1.3);
-      spot.addColorStop(0, dark ? `rgba(255,255,255,${0.12 * pres})` : `rgba(255,255,255,${0.5 * pres})`);
+      spot.addColorStop(0, dark ? rgba(P.glow, 0.13 * pres) : `rgba(255,255,255,${0.5 * pres})`);
       spot.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = spot;
       ctx.fillRect(mx - R * 1.3, my - R * 1.3, R * 2.6, R * 2.6);
@@ -540,7 +604,7 @@
     }
 
     // Light overlay for glowing characters: fades smoothly with the glow amount.
-    ctx.fillStyle = dark ? "#ffffff" : "#000000";
+    ctx.fillStyle = dark ? rgba(P.glow, 1) : "#000000";
     for (let i = 0; i < glowing.length; i += 4) {
       ctx.globalAlpha = Math.min(1, glowing[i + 3] * 0.8);
       ctx.fillText(glowing[i], glowing[i + 1], glowing[i + 2]);
@@ -581,7 +645,8 @@
     const S = stage;
     ctx.font = `${bg.h * 0.95}px ${FONT}`;
     ctx.textBaseline = "top";
-    ctx.fillStyle = dark ? "rgb(200,200,200)" : "rgb(90,90,90)";
+    const P = pal();
+    ctx.fillStyle = dark ? rgba(P.accent.map((v) => v * 0.6 + 80), 1) : "rgb(90,90,90)";
     const tm = t * motion;
     const fade = smooth(0, 1.5, t);
     for (let r = 0; r < bg.rows; r++) {
@@ -602,13 +667,15 @@
     }
     ctx.globalAlpha = 1;
 
-    // Floating dust motes.
-    ctx.fillStyle = dark ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.2)";
+    // Floating dust motes: round, softly twinkling, tinted by the palette.
+    ctx.fillStyle = dark ? rgba(P.glow, 1) : "rgba(0,0,0,1)";
     for (const d of dust) {
       const x = S.x + ((d.x + t * 0.004 * d.s) % 1) * S.w;
       const y = S.y + ((d.y - t * 0.006 * d.s + 1) % 1) * S.h + Math.sin(t * 0.5 + d.p) * 8;
-      ctx.fillRect(x, y, d.s * 1.8, d.s * 1.8);
+      ctx.globalAlpha = (dark ? 0.18 : 0.12) + (dark ? 0.32 : 0.1) * (0.5 + 0.5 * Math.sin(t * 1.3 + d.p * 3)) * d.s;
+      ctx.beginPath(); ctx.arc(x, y, 0.5 + d.s * 1.1, 0, 6.2832); ctx.fill();
     }
+    ctx.globalAlpha = 1;
   }
 
   // Glow: a blurred copy of the frame added on top, so the white characters bloom
@@ -621,8 +688,8 @@
     bctx.drawImage(canvas, 0, 0, bloom.width, bloom.height);
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = 0.6;
-    ctx.filter = "blur(5px)";
+    ctx.globalAlpha = 0.72;
+    ctx.filter = "blur(6px)";
     ctx.drawImage(bloom, 0, 0, W, H);
     ctx.restore();
   }
@@ -681,8 +748,38 @@
     };
     reader.readAsDataURL(file);
   }
+  // Drag a photo over the window: show the drop overlay.
+  let dragDepth = 0;
+  const setDragging = (on) => document.body.classList.toggle("dragging", on);
+  window.addEventListener("dragenter", (e) => { e.preventDefault(); dragDepth++; setDragging(true); });
+  window.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; setDragging(false); } });
   window.addEventListener("dragover", (e) => e.preventDefault());
-  window.addEventListener("drop", (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
+  window.addEventListener("drop", (e) => {
+    e.preventDefault(); dragDepth = 0; setDragging(false);
+    loadFile(e.dataTransfer.files[0]);
+  });
+
+  // Welcome screen: a faint field of characters that slowly ripples while waiting for a photo.
+  const field = document.querySelector("#welcome .glyph-field");
+  if (field && !reduceMotion) {
+    const glyphs = " .:-=+*%@";
+    const tick = () => {
+      if (welcome.hidden) return;              // stop once a photo is loaded
+      const w = Math.ceil(window.innerWidth / 7.8), h = Math.ceil(window.innerHeight / 15);
+      const t = performance.now() / 1000;
+      let out = "";
+      for (let r = 0; r < h; r++) {
+        for (let c = 0; c < w; c++) {
+          const v = Math.sin(c * 0.11 + t * 0.6) + Math.sin(r * 0.17 - t * 0.4 + c * 0.04) + Math.sin((c - r) * 0.06 + t * 0.3);
+          out += glyphs[clamp(Math.floor(((v + 3) / 6) * glyphs.length), 0, glyphs.length - 1)];
+        }
+        out += "\n";
+      }
+      field.textContent = out;
+      setTimeout(() => requestAnimationFrame(tick), 80);
+    };
+    requestAnimationFrame(tick);
+  }
   const picker = document.getElementById("picker");
   if (picker) picker.addEventListener("change", () => loadFile(picker.files[0]));
 
@@ -746,11 +843,22 @@
       const a = document.createElement("a");
       a.download = "animated-ascii-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
     }
+    if (k === "p" && theme === "dark") {   // cycle colour grades
+      paletteIndex = clampIndex(paletteIndex + 1);
+      try { localStorage.setItem("ascii-palette-v2", String(paletteIndex)); } catch (err) { /* storage blocked */ }
+      applyTheme();
+      if (!calib) {
+        showToast(`Palette: <b>${PALETTES[paletteIndex].name}</b> <span class="dim">(${paletteIndex + 1}/${PALETTES.length} · P for next)</span>`);
+        clearTimeout(paletteToastTimer);
+        paletteToastTimer = setTimeout(() => { if (!calib) showToast(""); }, 1800);
+      }
+    }
     if (k === "r") startTime = performance.now();
     if (k === "d") debug = !debug;
     if (k === "c") startCalib();
     if (k === "escape" && calib) { calib = null; showToast(""); }
   });
+  let paletteToastTimer;
   let resizeTimer;
   window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(build, 150); });
 

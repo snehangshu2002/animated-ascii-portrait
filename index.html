@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Animated ASCII Portrait</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,12 +14,27 @@
 
   <!-- Shown only when no photo is embedded yet -->
   <div id="welcome" hidden>
-    <h1>Animated ASCII Portrait</h1>
-    <p>Turn any photo into a living, breathing portrait made of characters.<br />
-       Your photo stays on your computer: nothing is uploaded.</p>
-    <label class="button">Choose a photo<input id="picker" type="file" accept="image/*" hidden /></label>
-    <p class="small">or drop one anywhere on this page</p>
+    <div class="aurora" aria-hidden="true"></div>
+    <pre class="glyph-field" aria-hidden="true"></pre>
+    <main class="card">
+      <p class="eyebrow">· a portrait made of characters ·</p>
+      <h1>Animated <em>ASCII</em> Portrait</h1>
+      <p class="lede">Turn any photo into a living portrait that breathes, blinks,
+        follows your cursor and lets its hair drift in the wind.</p>
+      <label class="button">
+        <span>Choose a photo</span>
+        <input id="picker" type="file" accept="image/*" hidden />
+      </label>
+      <p class="small">or drop one anywhere on this page &middot; nothing is uploaded</p>
+      <ul class="keys" aria-label="Keyboard shortcuts">
+        <li><kbd>C</kbd> set up eyes</li>
+        <li><kbd>P</kbd> palette</li>
+        <li><kbd>T</kbd> theme</li>
+        <li><kbd>S</kbd> save frame</li>
+      </ul>
+    </main>
   </div>
+  <div id="dropzone" aria-hidden="true"><span>Drop to bring it to life</span></div>
 
   <div id="toast" hidden></div>
 

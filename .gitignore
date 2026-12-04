@@ -1,0 +1,7 @@
+# Your own photo + settings stay on your computer
+my-portrait.js
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.heic
