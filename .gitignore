@@ -10,5 +10,7 @@ my-portrait.js
 !assets/
 !assets/*.png
 
-# Flower Bloom: full-size generated source images (cut-outs live in flowers/samples/)
+# Flower Bloom: full-size generated source images stay local; the cut-outs the site uses are tracked
 flowers/new/*.png
+!flowers/samples/*.webp
+!assets/scene/*.webp

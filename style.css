@@ -1216,3 +1216,13 @@ body[data-theme="paper"] #toast {
     animation: none;
   }
 }
+
+/* Flower Bloom's fibre renderer over the 3D bouquet (scene3d.js places and fades it) */
+.bloom-fibres {
+  position: fixed;
+  z-index: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+  visibility: hidden;
+}

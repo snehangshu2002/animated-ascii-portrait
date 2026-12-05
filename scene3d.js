@@ -2,8 +2,9 @@
 //
 // Screen 1 (hero): the specimen portrait as ~9000 particles with real depth (brightness
 // becomes relief). It tilts toward your cursor and ripples where you point.
-// Screen 2 (Flower Bloom): as you scroll, every particle flies to its spot on a 3D flower
-// that sways and slowly turns.
+// Screen 2 (Flower Bloom): as you scroll, every particle flies to its spot on the bouquet
+// (sampled from assets/scene/bouquet.webp), then the particles dissolve into the same bouquet
+// drawn by Flower Bloom itself (fibres, glow and sway), in an overlay placed exactly over them.
 //
 // Layered like the web3d-integration-patterns skill describes:
 //   3D layer         Three.js scene, camera and render loop (this file, "Scene" below)
@@ -88,7 +89,80 @@ function portraitPoints(src, isAscii) {
   return out;
 }
 
-// ---------- Geometry: flower (screen 2), sized to the same particle count ----------
+// ---------- Geometry: bouquet (screen 2), sampled from a cut-out image ----------
+const BOUQUET_SRC = "assets/scene/bouquet.webp";
+const BOUQUET_H = 2.9;    // bouquet height in world units
+const BOUQUET_Y = 0.15;   // vertical centre of the bouquet
+
+function loadBouquet() {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => {
+      try {
+        const w = 240, h = Math.round(240 * img.naturalHeight / img.naturalWidth);
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        const x = c.getContext("2d", { willReadFrequently: true });
+        x.drawImage(img, 0, 0, w, h);
+        resolve({ img, pixels: x.getImageData(0, 0, w, h) });
+      } catch (err) { console.warn("Bouquet image unreadable, using the drawn flower:", err); resolve(null); }
+    };
+    img.onerror = () => { console.warn("Bouquet image missing, using the drawn flower"); resolve(null); };
+    img.src = BOUQUET_SRC;
+  });
+}
+
+// n particles spread evenly over the bouquet's opaque pixels. Colour comes from the image,
+// depth from a soft dome over each bloom plus brightness, so lit petals come forward.
+function bouquetPoints(n, src) {
+  const rand = rng(7);
+  const W = src.width, H = src.height, px = src.data;
+  const cells = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] > 140) cells.push(y * W + x);
+  if (cells.length < 50) return null;
+
+  // Brightness blurred over a few pixels: a cheap height map that bulges each bloom.
+  const lum = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const a = px[i * 4 + 3] / 255;
+    lum[i] = a * (0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2]) / 255;
+  }
+  const blur = new Float32Array(W * H), R = 6;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let acc = 0, cnt = 0;
+    for (let dy = -R; dy <= R; dy += 2) for (let dx = -R; dx <= R; dx += 2) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= W || yy >= H) { cnt++; continue; }
+      acc += lum[yy * W + xx]; cnt++;
+    }
+    blur[y * W + x] = acc / cnt;
+  }
+
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  const scale = BOUQUET_H / H;
+  for (let k = 0; k < n; k++) {
+    const cell = cells[Math.floor(rand() * cells.length)];
+    const cx = cell % W, cy = Math.floor(cell / W);
+    const i = cell * 4;
+    const R0 = px[i], G0 = px[i + 1], B0 = px[i + 2];
+    const l = lum[cell];
+    const x = (cx + rand() - 0.5 - W / 2) * scale;
+    const y = -(cy + rand() - 0.5 - H / 2) * scale + BOUQUET_Y;
+    const ex = (cx / W - 0.5) * 2, ey = (cy / H - 0.5) * 2;
+    const dome = Math.sqrt(Math.max(0, 1 - 0.5 * (ex * ex + ey * ey)));
+    const z = (0.55 * dome + 0.9 * blur[cell] + 0.25 * l - 0.6) * 0.9 + (rand() - 0.5) * 0.06;
+    pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
+    // Lift dark petals a little so they still glow against the page, keep the hue.
+    const mx = Math.max(R0, G0, B0, 1), lift = Math.min(255, Math.max(mx * 1.25, 120)) / mx;
+    col[k * 3] = Math.min(1, R0 * lift / 255);
+    col[k * 3 + 1] = Math.min(1, G0 * lift / 255);
+    col[k * 3 + 2] = Math.min(1, B0 * lift / 255);
+  }
+  return { pos, col };
+}
+
+// ---------- Geometry: drawn flower (fallback if the bouquet image can't load) ----------
 function flowerPoints(n) {
   const rand = rng(7);
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
@@ -158,7 +232,7 @@ function flowerPoints(n) {
 
 // ---------- Shaders ----------
 const VERT = /* glsl */ `
-  uniform float uMorph, uTime, uRelief, uPixel, uPaper, uFade, uIntro, uAspect, uPointerOn;
+  uniform float uMorph, uTime, uRelief, uPixel, uPaper, uFade, uIntro, uAspect, uPointerOn, uDissolve;
   uniform vec2 uPointer;
   attribute vec3 aFlower, aColA, aColB;
   attribute vec2 aSize;
@@ -195,7 +269,7 @@ const VERT = /* glsl */ `
     float boost = max(0.0, wave) * f;
     gl_Position = projectionMatrix * mv;
 
-    float size = mix(mix(aSize.x, aSize.y, uPaper), 1.0, t);
+    float size = mix(mix(aSize.x, aSize.y, uPaper), 1.3, t);
     gl_PointSize = max(1.0, uPixel * size * (1.0 + boost * 0.35) / -mv.z);
 
     float shade = clamp(1.0 - aTone * 0.85, 0.12, 0.82);
@@ -203,7 +277,8 @@ const VERT = /* glsl */ `
     vec3 ca = mix(aColA, ink, uPaper);
     vec3 cb = aColB * mix(1.0, 0.82, uPaper);
     vColor = mix(ca, cb, t) + boost * mix(vec3(0.35, 0.22, 0.1), vec3(-0.2), uPaper);
-    vAlpha = uFade * (1.0 - uIntro * 0.6) * mix(1.0, 0.78 + 0.22 * sin(uTime * 2.0 + aSeed.z * 30.0), t);
+    vAlpha = uFade * (1.0 - uIntro * 0.6) * mix(1.0, 0.78 + 0.22 * sin(uTime * 2.0 + aSeed.z * 30.0), t)
+           * (1.0 - uDissolve * smoothstep(0.85, 1.0, t));   // particles hand over to the bouquet image
     vGlyph = aGlyph;
     vMorph = t;
   }`;
@@ -241,7 +316,7 @@ function glyphAtlas() {
 }
 
 // ---------- 3D layer ----------
-function createScene(source) {
+function createScene(source, bouquet) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: "high-performance" });
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
@@ -252,7 +327,7 @@ function createScene(source) {
   const uniforms = {
     uMorph: { value: 0 }, uTime: { value: 0 }, uRelief: { value: 1 }, uPixel: { value: 1 },
     uPaper: { value: 0 }, uFade: { value: 1 }, uIntro: { value: 0 }, uAspect: { value: 1 },
-    uPointer: { value: new THREE.Vector2(9, 9) }, uPointerOn: { value: 0 },
+    uPointer: { value: new THREE.Vector2(9, 9) }, uPointerOn: { value: 0 }, uDissolve: { value: 0 },
     uAtlas: { value: glyphAtlas() }, uGlyphs: { value: home.ramp.length },
   };
   const material = new THREE.ShaderMaterial({
@@ -262,12 +337,13 @@ function createScene(source) {
   });
   const points = new THREE.Points(new THREE.BufferGeometry(), material);
   points.frustumCulled = false;
+  points.renderOrder = 1;
   group.add(points);
 
   let builtFor = "", rows = 100;
   function build() {
     const isAscii = home.style === "ascii";
-    const P = portraitPoints(source, isAscii), F = flowerPoints(P.n);
+    const P = portraitPoints(source, isAscii), F = (bouquet && bouquetPoints(P.n, bouquet.pixels)) || flowerPoints(P.n);
     const seeds = new Float32Array(P.n * 4);
     for (let i = 0; i < P.n; i++) for (let a = 0; a < 4; a++) seeds[i * 4 + a] = hash(i, a, 11);
     const g = new THREE.BufferGeometry();
@@ -321,7 +397,7 @@ function createTimelines() {
   // Screen 1 -> 2: particles fly from the portrait into the flower while the camera rises.
   gsap.timeline({ scrollTrigger: { trigger: "#bloom", start: "top bottom", end: "top 15%", scrub } })
     .to(state, { morph: 1, ease: "none" }, 0)
-    .to(state, { camY: 0.6, camZ: 7.6, turn: -0.5, ease: "power1.inOut" }, 0);
+    .to(state, { camY: 0.6, camZ: 7.6, turn: -0.06, ease: "power1.inOut" }, 0);
 
   if (reduceMotion) return;
   // UI layer: hero copy drifts up and fades as you leave screen 1; screen 2 copy rises in.
@@ -334,11 +410,52 @@ function createTimelines() {
   gsap.to(state, { intro: 0, duration: 2.6, ease: "power3.out", delay: 0.15 });
 }
 
+// ---------- Fibre bouquet overlay (Flower Bloom in ?embed mode) ----------
+// An iframe of flowers/ drawing the same cut-out on a transparent canvas. It is created the
+// first time the particles arrive, placed over the bouquet's on-screen footprint every frame,
+// and hidden (so its render loop is throttled) whenever the bouquet isn't showing.
+function bloomOverlay(bouquet) {
+  const aspect = bouquet.img.naturalWidth / bouquet.img.naturalHeight;
+  const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) =>
+    new THREE.Vector3(sx * BOUQUET_H * aspect / 2, BOUQUET_Y + sy * BOUQUET_H / 2, 0.25)));
+  const v = new THREE.Vector3();
+  let frame = null;
+  return {
+    update(reveal, S) {
+      if (reveal <= 0.001) { if (frame) frame.style.visibility = "hidden"; return; }
+      if (!frame) {
+        frame = document.createElement("iframe");
+        frame.className = "bloom-fibres";
+        frame.style.cssText = "position:fixed;z-index:0;border:0;background:transparent;pointer-events:none;visibility:hidden;";
+        frame.setAttribute("aria-hidden", "true");
+        frame.tabIndex = -1;
+        frame.src = "flowers/index.html?embed&transparent&src=" + encodeURIComponent("../" + BOUQUET_SRC);
+        canvas.after(frame);
+      }
+      // Screen rectangle of the bouquet, from its four corners projected through the camera.
+      S.group.updateMatrixWorld();
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const c of corners) {
+        v.copy(c).applyMatrix4(S.group.matrixWorld).project(S.camera);
+        const px = (v.x + 1) / 2 * window.innerWidth, py = (1 - v.y) / 2 * window.innerHeight;
+        x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+      }
+      // Flower Bloom leaves room around the flower for its fibres; grow the box to match.
+      const grow = 1.08, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const w = (x1 - x0) * grow, h = (y1 - y0) * grow;
+      Object.assign(frame.style, {
+        left: `${cx - w / 2}px`, top: `${cy - h / 2}px`, width: `${w}px`, height: `${h}px`,
+        opacity: String(reveal), visibility: "visible",
+      });
+    },
+  };
+}
+
 // ---------- Start ----------
-function start(source) {
+function start(source, bouquet) {
   let S;
   try {
-    S = createScene(source);
+    S = createScene(source, bouquet);
     S.build();
   } catch (err) {
     disable3d(err);
@@ -357,6 +474,7 @@ function start(source) {
 
   canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); disable3d("WebGL context lost"); });
 
+  const bloom = bouquet ? bloomOverlay(bouquet) : null;
   const clock = new THREE.Timer();
   let time = 0;
   function render() {
@@ -374,7 +492,7 @@ function start(source) {
     // Hero: the portrait leans toward the cursor. Flower: a slow turn of its own.
     const tiltY = pointer.sx * 0.28 * (1 - m * 0.6);
     const tiltX = -pointer.sy * 0.14 * (1 - m * 0.6);
-    S.group.rotation.set(tiltX, state.turn + tiltY + m * Math.sin(time * 0.22) * 0.45, 0);
+    S.group.rotation.set(tiltX, state.turn + tiltY + m * Math.sin(time * 0.22) * 0.08, 0);
     S.group.position.set(L.x, L.y + (L.flowerY - L.y) * m, 0);
     S.group.scale.setScalar(L.scale);
     S.camera.position.set(0, state.camY, state.camZ);
@@ -385,6 +503,10 @@ function start(source) {
     u.uMorph.value = m;
     u.uIntro.value = state.intro;
     u.uFade.value = state.fade * (L.dim + (1 - L.dim) * m * 0.6);
+    // Last stretch of the scroll: particles dissolve into the fibre bouquet.
+    const reveal = bloom ? smooth(0.82, 1, m) : 0;
+    u.uDissolve.value = reveal;
+    if (bloom) bloom.update(reveal, S);
     u.uPaper.value = document.body.dataset.theme === "paper" ? 1 : 0;
     u.uPointer.value.set(pointer.sx, pointer.sy);
     u.uPointerOn.value = reduceMotion ? 0 : pointer.on;
@@ -406,5 +528,5 @@ if (!root.classList.contains("has-3d")) {
 } else if (!welcome || !canvas || !home || !gsap || !ScrollTrigger) {
   disable3d("missing page parts or GSAP");
 } else {
-  home.loadSource(start);
+  home.loadSource((source) => loadBouquet().then((bouquet) => start(source, bouquet)));
 }

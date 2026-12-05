@@ -14,6 +14,13 @@
 
   // The flowers on offer. Each is a transparent WebP cut-out in samples/, listed in samples/flowers.js.
   const FLOWERS = window.FLOWERS || [];
+  // ?embed&src=<cut-out>: the home page's 3D scene shows its own bouquet with the fibre effect.
+  // Only plain relative paths to an image are accepted.
+  const customSrc = EMBED && params.get('src');
+  if (customSrc && /^[\w./-]+\.(webp|png)$/.test(customSrc) && !customSrc.includes('//')) {
+    FLOWERS.unshift({ id: 'custom', name: 'Bouquet', src: customSrc });
+  }
+  const CLEAR = EMBED && params.has('transparent');   // no black backdrop, for overlaying on a page
   let current = -1;             // index into FLOWERS of the flower on screen
 
   const settings = { fuzz: 0.65, sway: 0.6, glow: 0.45 };
@@ -474,8 +481,8 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, stage.width, stage.height);
+    if (CLEAR) ctx.clearRect(0, 0, stage.width, stage.height);
+    else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, stage.width, stage.height); }
 
     ctx.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * view.tx, dpr * view.ty);
     // Whole bouquet rocks gently around the bottom of the stems, like a breeze.
