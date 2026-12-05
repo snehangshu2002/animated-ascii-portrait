@@ -1,24 +1,20 @@
-// Fuzzy Bloom: turns an uploaded flower image into an animated, fuzzy, glitching light drawing.
-// Plain Canvas 2D, no libraries. The image is read locally and never uploaded anywhere.
+// Fuzzy Bloom: turns one of the bundled flower cut-outs (samples/) into an animated, fuzzy,
+// glowing light drawing. Plain Canvas 2D plus a small WebGL pass for the petal sway, no libraries.
 (() => {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
   const stage = $('stage');
   const ctx = stage.getContext('2d');
-  const fileInput = $('file');
 
   const MAX_SIDE = 1000;        // images are downscaled to this before analysis
   const INTRO_MS = 2400;        // length of the "appear" animation
   const params = new URLSearchParams(location.search);
-  const EMBED = params.has('embed');   // live preview on the home page: sample only, no UI
+  const EMBED = params.has('embed');   // bare live preview (the intro's specimen panel): flower only, no UI
 
-  // AI background removal, used only for photos whose background isn't plain.
-  // The library and model are fetched from public CDNs the first time they're needed;
-  // the image itself is processed in the browser and never uploaded.
-  const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/+esm';
-  // ormbg (Apache-2.0, ~44 MB quantized) runs on the CPU via WebAssembly in every browser.
-  const BG_MODEL = { id: 'onnx-community/ormbg-ONNX', dtype: 'q8', device: 'wasm' };
+  // The flowers on offer. Each is a transparent WebP cut-out in samples/, listed in samples/flowers.js.
+  const FLOWERS = window.FLOWERS || [];
+  let current = -1;             // index into FLOWERS of the flower on screen
 
   const settings = { fuzz: 0.65, sway: 0.6, glow: 0.45 };
   let S = null;                 // the prepared flower (null until an image is loaded)
@@ -40,28 +36,29 @@
     clearTimeout(toastTimer);
     if (ms > 0) toastTimer = setTimeout(() => { el.hidden = true; }, ms);
   }
-  const busy = (msg) => toast(msg, 0);          // stays until replaced or hidden
   const hideToast = () => { clearTimeout(toastTimer); $('toast').hidden = true; };
 
-  $('pick').addEventListener('click', () => fileInput.click());
-  $('again').addEventListener('click', () => fileInput.click());
-  $('sample').addEventListener('click', () => makeSampleFlower().then(handleFile));
-  fileInput.addEventListener('change', () => {
-    handleFile(fileInput.files && fileInput.files[0]);
-    fileInput.value = '';
-  });
-
-  // Drag and drop anywhere on the page.
-  let dragDepth = 0;
-  window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('veil').hidden = false; });
-  window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('veil').hidden = true; } });
-  window.addEventListener('dragover', (e) => e.preventDefault());
-  window.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dragDepth = 0;
-    $('veil').hidden = true;
-    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    handleFile(f);
+  // Flower picker on the intro: one tile per flower. The live preview shows the first one.
+  if ($('preview-name') && FLOWERS[0]) $('preview-name').textContent = `Live · ${FLOWERS[0].name}`;
+  const grid = $('flower-grid');
+  if (grid) {
+    FLOWERS.forEach((f, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'flower-tile';
+      b.innerHTML = `<span class="flower-thumb"><img src="${f.thumb}" alt="" width="96" height="96" loading="lazy" decoding="async"></span><span class="flower-name">${f.name}</span>`;
+      b.addEventListener('click', () => showFlower(i));
+      grid.appendChild(b);
+    });
+  }
+  $('prev').addEventListener('click', () => showFlower((current - 1 + FLOWERS.length) % FLOWERS.length));
+  $('next').addEventListener('click', () => showFlower((current + 1) % FLOWERS.length));
+  $('all').addEventListener('click', showIntro);
+  window.addEventListener('keydown', (e) => {
+    if (EMBED || !$('intro').hidden || e.target.closest('input')) return;
+    if (e.key === 'ArrowRight') $('next').click();
+    else if (e.key === 'ArrowLeft') $('prev').click();
+    else if (e.key === 'Escape') showIntro();
   });
 
   for (const key of ['fuzz', 'sway', 'glow']) {
@@ -78,17 +75,46 @@
 
   // ---------------------------------------------------------------- loading
 
-  function handleFile(file) {
-    if (!file) return;
-    if (!/^image\//.test(file.type)) { toast('That is not an image. Please choose a PNG or JPG.'); return; }
-    const url = URL.createObjectURL(file);
+  function showFlower(i) {
+    const f = FLOWERS[i];
+    if (!f) return;
+    current = i;
+    hideToast();
+    if (!EMBED) {
+      $('flower-label').textContent = f.name;
+      const url = new URL(location.href);
+      url.searchParams.set('flower', f.id);
+      history.replaceState(null, '', url);
+    }
     const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      prepare(img).catch((err) => { console.error(err); toast('Something went wrong reading that image.'); });
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); toast("Couldn't open that image."); };
-    img.src = url;
+    img.onload = () => i === current && prepare(img).catch((err) => { console.error(err); toast('Something went wrong drawing that flower.'); });
+    img.onerror = () => toast(`Couldn't load the ${f.name.toLowerCase()} image.`);
+    img.src = f.src;
+  }
+
+  // Back to the picker: stop drawing the flower and bring the live preview back.
+  function showIntro() {
+    if (recorder) stopRec();
+    $('intro').hidden = false;
+    $('bar').hidden = true;
+    const url = new URL(location.href);
+    url.searchParams.delete('flower');
+    history.replaceState(null, '', url);
+    startPreview();
+  }
+
+  // The intro's specimen panel is this same page in ?embed mode. It is only loaded here, never
+  // inside the embedded copy itself, so the iframe can't nest.
+  function startPreview() {
+    const frame = $('preview');
+    if (frame && !frame.getAttribute('src')) frame.src = frame.dataset.src;
+  }
+  function stopPreview() {
+    const frame = $('preview');
+    if (!frame || !frame.getAttribute('src')) return;
+    const fresh = frame.cloneNode();
+    fresh.removeAttribute('src');
+    frame.replaceWith(fresh);
   }
 
   function smoothstep(a, b, x) {
@@ -244,60 +270,7 @@
     }
   }
 
-  // ---------------------------------------------------------------- AI cut-out
-
-  let segmenter = null;     // Promise of { T, seg }, created on first use
-  function loadSegmenter() {
-    if (!segmenter) {
-      segmenter = (async () => {
-        const T = await import(TRANSFORMERS_URL);
-        const files = {};
-        const seg = await T.pipeline('background-removal', BG_MODEL.id, {
-          dtype: BG_MODEL.dtype,
-          device: BG_MODEL.device,
-          progress_callback: (e) => {
-            if (e.status !== 'progress' || !e.total) return;
-            files[e.file] = [e.loaded, e.total];
-            let loaded = 0, total = 0;
-            for (const [l, t] of Object.values(files)) { loaded += l; total += t; }
-            if (total > 2e6) {
-              busy(`Downloading the AI cut-out model (first time only): ${Math.round(100 * loaded / total)}% of ${Math.round(total / 1e6)} MB`);
-            }
-          },
-        });
-        return { T, seg };
-      })();
-      segmenter.catch(() => { segmenter = null; });   // allow a retry (e.g. after going online)
-    }
-    return segmenter;
-  }
-
-  // Returns a Float32Array foreground mask (0..1) of size W×H, or null if the model can't run.
-  async function aiMask(canvas, W, H) {
-    try {
-      busy('Loading the AI cut-out…');
-      const t0 = performance.now();
-      const { T, seg } = await loadSegmenter();
-      busy('Cutting the flower out of the photo…');
-      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));   // let the message paint
-      const result = await seg(T.RawImage.fromCanvas(canvas));
-      let out = Array.isArray(result) ? result[0] : result;
-      if (out.width !== W || out.height !== H) out = await out.resize(W, H);
-      const ch = out.channels, data = out.data;
-      const m = new Float32Array(W * H);
-      for (let i = 0; i < W * H; i++) m[i] = data[i * ch + ch - 1] / 255;
-      if (params.has('debug')) console.log(`[bloom] cut-out took ${Math.round(performance.now() - t0)} ms (incl. load)`);
-      hideToast();
-      return m;
-    } catch (err) {
-      console.error('AI cut-out failed:', err);
-      return null;
-    }
-  }
-
-  let loadToken = 0;
   async function prepare(img) {
-    const token = ++loadToken;
     const scale = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
     const W = Math.max(1, Math.round(img.naturalWidth * scale));
     const H = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -310,49 +283,8 @@
     const N = W * H;
     const mask = new Float32Array(N);
 
-    // 1) Foreground mask: real transparency if present, otherwise distance from the border colour.
-    let transparent = 0;
-    for (let i = 0; i < N; i++) if (d[i * 4 + 3] < 250) transparent++;
-
-    if (transparent > N * 0.01) {
-      for (let i = 0; i < N; i++) mask[i] = d[i * 4 + 3] / 255;
-    } else {
-      const rs = [], gs = [], bs = [], side = [];
-      const ring = Math.max(1, Math.round(Math.min(W, H) * 0.01));
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (x >= ring && x < W - ring && y >= ring && y < H - ring) continue;
-        const i = (y * W + x) * 4;
-        rs.push(d[i]); gs.push(d[i + 1]); bs.push(d[i + 2]);
-        side.push(y < ring ? 0 : y >= H - ring ? 1 : x < ring ? 2 : 3);
-      }
-      const med = (a) => { a.sort((p, q) => p - q); return a[a.length >> 1]; };
-      const bg = [med(rs.slice()), med(gs.slice()), med(bs.slice())];
-      // Each side of the image is checked on its own: a stem may touch one edge,
-      // but a photo background (bokeh, leaves, a table) shows up on several.
-      const hit = [0, 0, 0, 0], tot = [0, 0, 0, 0];
-      for (let k = 0; k < rs.length; k++) {
-        tot[side[k]]++;
-        if (Math.hypot(rs[k] - bg[0], gs[k] - bg[1], bs[k] - bg[2]) < 40) hit[side[k]]++;
-      }
-      const plainSides = hit.filter((h, s) => h >= tot[s] * 0.7).length;
-      if (plainSides >= 3) {
-        for (let i = 0; i < N; i++) {
-          const j = i * 4;
-          mask[i] = smoothstep(24, 70, Math.hypot(d[j] - bg[0], d[j + 1] - bg[1], d[j + 2] - bg[2]));
-        }
-      } else {
-        // A real photo background: let the AI model find the flower.
-        const m = await aiMask(cut, W, H);
-        if (token !== loadToken) return;          // another image was chosen meanwhile
-        if (!m) {
-          toast("Couldn't load the AI cut-out (are you offline?). Remove the photo's background first, or use a flower on plain black or white.", 9000);
-          return;
-        }
-        mask.set(m);
-      }
-      for (let i = 0; i < N; i++) d[i * 4 + 3] = Math.round(mask[i] * 255);
-      cc.putImageData(id, 0, 0);
-    }
+    // 1) Foreground mask: the cut-out's own transparency.
+    for (let i = 0; i < N; i++) mask[i] = d[i * 4 + 3] / 255;
 
     // 2) Bounding box of the flower.
     let fg = 0, x0 = W, y0 = H, x1 = -1, y1 = -1;
@@ -362,7 +294,7 @@
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
     }
     if (fg < N * 0.005 || fg > N * 0.95) {
-      toast("Couldn't find a flower in that image. Try a PNG cut-out, or a flower on a plain black or white background.", 8000);
+      toast("Couldn't find a flower in that image.");
       return;
     }
 
@@ -465,10 +397,10 @@
     };
     if (params.has('debug')) window.__bloom = S;
     layout();
+    if (EMBED) return;
     $('intro').hidden = true;
     $('bar').hidden = false;
-    const preview = $('preview');           // the intro's live sample; stop it once a real flower plays
-    if (preview) preview.remove();
+    stopPreview();                          // the intro's live preview isn't visible now
   }
 
   // ---------------------------------------------------------------- layout
@@ -534,7 +466,7 @@
   function frame(now) {
     requestAnimationFrame(frame);
     const t = now / 1000;
-    if (!S) return;
+    if (!S || (!EMBED && !$('intro').hidden)) return;   // nothing to draw, or hidden behind the picker
 
     const p = Math.min(1, (now - S.born) / INTRO_MS);
     const ease = 1 - Math.pow(1 - p, 3);
@@ -577,14 +509,14 @@
   }
   layout();
   requestAnimationFrame(frame);
+  const startAt = Math.max(0, FLOWERS.findIndex((f) => f.id === params.get('flower')));
   if (EMBED) {
     document.body.classList.add('embed');
-    makeSampleFlower().then(handleFile);
+    showFlower(startAt);
+  } else if (params.has('flower')) {
+    showFlower(startAt);                    // a shared link straight to one flower
   } else {
-    // Load the intro's live preview (this same page in ?embed mode) only here, never inside
-    // the embedded copy itself, so the iframe can't nest.
-    const preview = $('preview');
-    if (preview) preview.src = preview.dataset.src;
+    startPreview();
   }
 
   // ---------------------------------------------------------------- recording
@@ -636,91 +568,5 @@
     recorder = null;
     recBtn.classList.remove('rec-on');
     recBtn.textContent = 'Record';
-  }
-
-  // ---------------------------------------------------------------- sample flower
-
-  // Draws a small bouquet of lilies on a transparent canvas and returns it as a PNG File,
-  // so "Try a sample" goes through exactly the same path as an uploaded image.
-  function makeSampleFlower() {
-    const W = 1000, H = 1150;
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-
-    function stem(x0, y0, x1, y1, bend) {
-      g.strokeStyle = '#2f7d34'; g.lineWidth = 9; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo((x0 + x1) / 2 + bend, (y0 + y1) / 2, x1, y1); g.stroke();
-      g.strokeStyle = '#4fae4a'; g.lineWidth = 3;
-      g.beginPath(); g.moveTo(x0 - 2, y0); g.quadraticCurveTo((x0 + x1) / 2 + bend - 2, (y0 + y1) / 2, x1 - 2, y1); g.stroke();
-    }
-
-    function petal(len, wid, curl, pal) {
-      const tipX = wid * 0.35 * curl;
-      g.beginPath();
-      g.moveTo(0, 0);
-      g.bezierCurveTo(wid * 0.95, len * 0.2, wid * 0.8, len * 0.72, tipX, len);
-      g.bezierCurveTo(-wid * 0.6, len * 0.75, -wid * 0.95, len * 0.22, 0, 0);
-      const grad = g.createRadialGradient(0, 0, 0, 0, 0, len);
-      grad.addColorStop(0, pal[0]); grad.addColorStop(0.16, pal[1]);
-      grad.addColorStop(0.45, pal[2]); grad.addColorStop(0.85, pal[3]); grad.addColorStop(1, pal[4]);
-      g.fillStyle = grad;
-      g.fill();
-      g.save();
-      g.clip();
-      // veins
-      g.strokeStyle = 'rgba(255,220,235,0.35)'; g.lineWidth = 1.4;
-      for (let v = -2; v <= 2; v++) {
-        g.beginPath(); g.moveTo(0, 0);
-        g.quadraticCurveTo(v * wid * 0.25, len * 0.5, tipX + v * wid * 0.12, len); g.stroke();
-      }
-      // speckles
-      g.fillStyle = pal[5];
-      for (let s = 0; s < 34; s++) {
-        const r = len * (0.12 + rnd() * 0.45), a = (rnd() - 0.5) * 0.9;
-        g.beginPath(); g.ellipse(Math.sin(a) * r * 0.5, r, 1.5 + rnd() * 3, 2 + rnd() * 4, 0, 0, Math.PI * 2); g.fill();
-      }
-      g.restore();
-    }
-
-    function lily(x, y, size, rot, tilt, pal) {
-      g.save();
-      g.translate(x, y); g.rotate(rot); g.scale(1, tilt);
-      for (let k = 0; k < 6; k++) {
-        g.save();
-        const back = k % 2 === 0;
-        g.rotate((k / 6) * Math.PI * 2 + (rnd() - 0.5) * 0.25);
-        petal(size * (back ? 1 : 0.92), size * (back ? 0.34 : 0.28), (rnd() - 0.5) * 2, pal);
-        g.restore();
-      }
-      // stamens
-      for (let k = 0; k < 7; k++) {
-        const a = (k / 7) * Math.PI * 2 + rnd() * 0.4, r = size * (0.45 + rnd() * 0.25);
-        const ex = Math.cos(a) * r, ey = Math.sin(a) * r;
-        g.strokeStyle = k === 6 ? '#c7e27a' : '#e8f08a'; g.lineWidth = 2.2;
-        g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(ex * 0.5 + 10, ey * 0.5 - 10, ex, ey); g.stroke();
-        g.fillStyle = k === 6 ? '#d6ef8f' : '#b5471b';
-        g.beginPath(); g.ellipse(ex, ey, 9, 3.5, a + Math.PI / 2, 0, Math.PI * 2); g.fill();
-      }
-      g.restore();
-    }
-
-    const red = ['#ffe04a', '#ff6a2a', '#e3103e', '#ff2a62', '#ff86a6', 'rgba(120,0,20,0.55)'];
-    const gold = ['#fff3a0', '#ffd23a', '#f4b21f', '#e88a1a', '#ffc07a', 'rgba(150,60,0,0.4)'];
-
-    stem(520, 1150, 560, 330, -60);
-    stem(510, 1150, 300, 700, 40);
-    stem(530, 1150, 760, 800, 30);
-    g.fillStyle = '#3d9440';
-    g.beginPath(); g.ellipse(470, 980, 22, 90, -0.5, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.ellipse(590, 1010, 18, 80, 0.6, 0, Math.PI * 2); g.fill();
-
-    lily(560, 330, 230, 0.3, 0.85, red);
-    lily(300, 700, 200, -0.6, 0.75, red);
-    lily(760, 800, 150, 0.9, 0.7, gold);
-
-    return new Promise((resolve) => c.toBlob((blob) => resolve(new File([blob], 'sample-lilies.png', { type: 'image/png' })), 'image/png'));
   }
 })();

@@ -156,6 +156,9 @@ desktop windows.
 | `portrait.js` | Default settings, no photo (safe to commit) |
 | `my-portrait.js` | *Created by you*: your photo + settings (git-ignored) |
 | `tools/embed-photo.js` | Bakes a photo into `my-portrait.js` |
+| `flowers/` | Flower Bloom: pick one of 16 flowers and watch it sway in glowing fibres (`flowers.js`) |
+| `flowers/samples/` | The flower cut-outs (WebP) and their list (`flowers.js`) |
+| `flowers/new/PROMPTS.md` | The prompts used to generate the flowers (the source PNGs are git-ignored) |
 
 ## The 3D home screen
 
