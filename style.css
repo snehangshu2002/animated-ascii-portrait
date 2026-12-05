@@ -514,40 +514,6 @@ body[data-theme="paper"] #toast {
   text-transform: uppercase;
 }
 
-.bloom {
-  display: grid;
-  grid-template-columns: minmax(360px, 1.04fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 48px;
-  margin-top: 24px;
-  padding: 40px 0 8px;
-  border-top: 1px solid var(--hairline);
-}
-
-.bloom-preview {
-  display: block;
-  position: relative;
-  aspect-ratio: 4 / 3.2;
-  border-radius: 16px;
-  overflow: hidden;
-  background: #000;
-  border: 1px solid var(--hairline);
-  outline-offset: 2px;
-}
-
-.bloom-preview:focus-visible {
-  outline: 2px solid var(--accent);
-}
-
-.bloom-preview iframe {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  pointer-events: none;
-}
-
 .eyebrow {
   display: inline-flex;
   align-items: center;
@@ -587,25 +553,190 @@ body[data-theme="paper"] #toast {
   text-decoration: none;
 }
 
-@media (max-width: 880px) {
-  .bloom {
-    grid-template-columns: 1fr;
-    gap: 24px;
-    padding-top: 28px;
-  }
-
-  .bloom-copy {
-    order: -1;
-  }
-
-  .bloom-copy h2 {
-    font-size: 30px;
-    max-width: none;
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .announce {
     transition: none;
+  }
+}
+
+
+/* ---------- 3D layer (scene3d.js): full-screen particle field behind screens 1 and 2 ---------- */
+#welcome {
+  scroll-behavior: smooth;
+}
+
+#bg3d {
+  display: none;
+}
+
+.has-3d #bg3d {
+  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+#welcome > .shell,
+#welcome > .bloom {
+  position: relative;
+  z-index: 1;
+}
+
+/* Screen 1: the 3D portrait replaces the preview card; only its Dots / ASCII switch stays,
+   as a small floating control. */
+.has-3d .hero {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 1.04fr);
+}
+
+.has-3d .specimen {
+  align-self: end;
+  justify-self: end;
+  padding: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.has-3d .specimen-viewport {
+  display: none;
+}
+
+.has-3d .specimen-bar {
+  padding: 0 0 0 12px;
+  gap: 16px;
+}
+
+.has-3d .hero-copy h1,
+.has-3d .bloom-copy h2,
+.has-3d .finale h2 {
+  text-shadow: 0 2px 24px var(--bg);
+}
+
+.scroll-cue {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  font: 400 12px/16px var(--mono);
+  text-decoration: none;
+  transition: color 140ms var(--ease);
+}
+
+.scroll-cue:hover {
+  color: var(--text);
+}
+
+.scroll-cue:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.scroll-cue svg {
+  animation: cue 2.4s var(--ease) infinite;
+}
+
+@keyframes cue {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(4px); }
+}
+
+/* Screen 2: Flower Bloom. Copy on the left, the particle flower on the right. */
+.bloom {
+  border-top: 1px solid var(--hairline);
+}
+
+.bloom-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 72px 32px;
+}
+
+.bloom-copy {
+  max-width: 460px;
+}
+
+.has-3d .bloom {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  border-top: 0;
+}
+
+.has-3d .bloom-inner {
+  width: 100%;
+}
+
+.shell-after {
+  min-height: 0;
+}
+
+.finale {
+  margin-top: 40px;
+  padding: 72px 0 56px;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.has-3d .finale {
+  margin-top: 0;
+}
+
+.finale h2 {
+  font: 400 clamp(34px, 4.2vw, 52px)/1.06 var(--serif);
+  letter-spacing: -0.025em;
+  color: var(--text);
+}
+
+.finale .lede {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.finale .actions {
+  justify-content: center;
+}
+
+@media (max-width: 880px) {
+  .has-3d .hero {
+    grid-template-columns: 1fr;
+  }
+
+  .has-3d .specimen {
+    justify-self: start;
+  }
+
+  .bloom-inner {
+    padding: 56px 20px;
+  }
+
+  .has-3d .bloom {
+    align-items: flex-end;
+  }
+
+  .finale {
+    padding: 48px 0 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #welcome {
+    scroll-behavior: auto;
+  }
+
+  .scroll-cue svg {
+    animation: none;
   }
 }

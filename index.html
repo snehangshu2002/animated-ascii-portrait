@@ -10,10 +10,23 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <script>
+    // Turn on the 3D layout early (before first paint) when it can work. It is switched off
+    // again if scene3d.js or its Three.js import fails to load (onerror on its script tag),
+    // or if setting up the scene fails (scene3d.js).
+    (() => {
+      const c = document.createElement("canvas");
+      if (location.protocol !== "file:" && (c.getContext("webgl2") || c.getContext("webgl"))) document.documentElement.classList.add("has-3d");
+    })();
+  </script>
   <canvas id="portrait" aria-label="An animated portrait drawn with ASCII characters"></canvas>
 
   <!-- Shown only when no photo is embedded yet -->
   <div id="welcome" hidden>
+    <!-- 3D layer (scene3d.js): one particle field behind both screens. It starts as the
+         portrait on screen 1 and morphs into a flower for screen 2 as you scroll. -->
+    <canvas id="bg3d" aria-hidden="true"></canvas>
+
     <div class="shell">
       <header class="topbar">
         <div class="brand">
@@ -27,7 +40,7 @@
         <span class="topbar-meta">Runs locally · Zero upload</span>
       </header>
 
-      <main class="hero">
+      <main class="hero" id="hero">
         <section class="hero-copy">
           <a class="announce" href="flowers/index.html">
             <span class="announce-tag">New</span>
@@ -76,11 +89,17 @@
         </aside>
       </main>
 
-      <!-- Separate tool: Flower Bloom (flowers/). Independent of the Dots / ASCII portrait. -->
-      <section class="bloom" aria-labelledby="bloom-title">
-        <a class="bloom-preview" href="flowers/index.html" aria-label="Open Flower Bloom">
-          <iframe id="bloom-frame" data-src="flowers/index.html?embed" title="Flower Bloom live preview" tabindex="-1"></iframe>
-        </a>
+      <a class="scroll-cue" href="#bloom">
+        <span>Scroll</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 5v14M6 13l6 6 6-6" />
+        </svg>
+      </a>
+    </div>
+
+    <!-- Screen 2. Separate tool: Flower Bloom (flowers/). Independent of the Dots / ASCII portrait. -->
+    <section class="bloom" id="bloom" aria-labelledby="bloom-title">
+      <div class="bloom-inner">
         <div class="bloom-copy">
           <span class="eyebrow"><span class="status-dot" aria-hidden="true"></span>Flower Bloom</span>
           <h2 id="bloom-title">Grow a fuzzy, glowing flower from any photo</h2>
@@ -101,6 +120,24 @@
             </a>
           </div>
         </div>
+      </div>
+    </section>
+
+    <div class="shell shell-after">
+      <section class="finale reveal" aria-labelledby="finale-title">
+        <h2 id="finale-title">Your photo is next</h2>
+        <p class="lede">Choose a photo and it starts breathing, blinking and following your cursor. It never leaves your computer</p>
+        <div class="actions">
+          <label class="button" for="picker" tabindex="0">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span>Choose a photo</span>
+          </label>
+          <span class="drop-hint">or drop an image anywhere</span>
+        </div>
       </section>
     </div>
   </div>
@@ -116,25 +153,15 @@
 
   <div id="toast" hidden></div>
 
-  <script>
-    // Flower Bloom preview: load it only while the home screen is visible, so it never
-    // runs behind the portrait.
-    (() => {
-      const welcome = document.getElementById("welcome");
-      const frame = document.getElementById("bloom-frame");
-      if (!welcome || !frame) return;
-      const sync = () => {
-        const want = welcome.hidden ? "about:blank" : frame.dataset.src;
-        if (frame.getAttribute("src") !== want) frame.setAttribute("src", want);
-      };
-      new MutationObserver(sync).observe(welcome, { attributes: true, attributeFilter: ["hidden"] });
-      sync();
-    })();
-  </script>
   <script src="portrait.js"></script>
   <!-- Your own photo + settings (created by tools/embed-photo.js, never committed) -->
   <script src="my-portrait.js" onerror="this.remove()"></script>
   <script src="animated-ascii.js"></script>
+  <!-- 3D: Three.js + GSAP ScrollTrigger, vendored (no CDN, no build step). Needs a web server:
+       opened from disk (file://) the page falls back to the 2D preview. -->
+  <script src="vendor/gsap/gsap.min.js"></script>
+  <script src="vendor/gsap/ScrollTrigger.min.js"></script>
+  <script type="module" src="scene3d.js" onerror="document.documentElement.classList.remove('has-3d')"></script>
 
   <!-- Vercel Web Analytics (page views only). Loaded only on the deployed https site, so a
        local copy opened from disk or localhost sends nothing. -->

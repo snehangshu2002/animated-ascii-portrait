@@ -1,0 +1,5 @@
+three.js 0.187.0 (npm: three) — build/three.module.js + build/three.core.js, unmodified
+GSAP 3.15.1 (npm: gsap) — dist/gsap.min.js + dist/ScrollTrigger.min.js, unmodified
+
+Licences: three.js is MIT (vendor/three/LICENSE). GSAP is under GreenSock's Standard "no charge"
+license (https://gsap.com/standard-license), not MIT; free for commercial use.

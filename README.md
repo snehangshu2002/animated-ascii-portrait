@@ -3,8 +3,10 @@
 Turn any photo into a **living halftone or ASCII character portrait**: it breathes,
 blinks, follows your cursor with its eyes, and lets its hair drift in the wind.
 
-Plain HTML + CSS + JavaScript on a `<canvas>`. No libraries, no build step, no install, no
-server, and **your photo never leaves your computer**.
+Plain HTML + CSS + JavaScript on a `<canvas>`. No build step, no install, and **your photo
+never leaves your computer**. The portrait itself uses no libraries and runs straight from disk;
+the 3D home screen uses Three.js and GSAP, saved in `vendor/`, and needs the page to be served
+(see [The 3D home screen](#the-3d-home-screen)).
 
 **Live demo: [snehangshu2002.runs-on.dev](https://snehangshu2002.runs-on.dev)**
 (the hosted demo counts page views with Vercel Web Analytics; local copies send nothing)
@@ -142,9 +144,19 @@ In `animated-ascii.js` you can also change:
 | `index.html` | The page |
 | `style.css` | Layout, welcome screen and messages |
 | `animated-ascii.js` | Everything else: photo → characters, animation, interaction (commented) |
+| `scene3d.js` | Home screen 3D: the portrait as a Three.js particle field that morphs into a flower as you scroll (GSAP ScrollTrigger) |
+| `vendor/` | Three.js and GSAP, unmodified copies (versions in `vendor/VERSIONS.txt`), so there's no CDN and no build step |
 | `portrait.js` | Default settings, no photo (safe to commit) |
 | `my-portrait.js` | *Created by you*: your photo + settings (git-ignored) |
 | `tools/embed-photo.js` | Bakes a photo into `my-portrait.js` |
+
+## The 3D home screen
+
+When the page is served over http(s) (the live demo, `python3 -m http.server`, Vercel…), the home
+screen is one full-screen 3D particle field: the portrait sits beside the headline with real depth,
+leans toward your cursor and ripples where you point. Scroll down and every particle flies into a 3D
+flower behind the Flower Bloom section. Opened straight from disk (`file://`), browsers block the
+ES modules it needs, so you get the original 2D preview card instead; everything else works the same.
 
 ## How it works
 

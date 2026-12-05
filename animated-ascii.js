@@ -1483,6 +1483,17 @@
     img.src = SPECIMEN_SRC;
   }
 
+  // Read-only hook for scroll-story.js (the 3D scroll scene below the hero), so it reuses the
+  // same embedded specimen photo and follows the Dots / ASCII style and theme.
+  window.PortraitHome = {
+    loadSource: loadSpecimenSource,
+    face: SPECIMEN_FACE,
+    ramp: RAMP,
+    font: FONT,
+    get style() { return style; },
+    get theme() { return theme; },
+  };
+
   function populateSpecimenCells(src) {
     const sw = src.width, sh = src.height, px = src.data;
     const isAscii = style === "ascii";
@@ -1580,6 +1591,7 @@
 
     const rect = specimenCanvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    if (rect.bottom < 0 || rect.top > window.innerHeight) return;   // scrolled out of view: skip drawing
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const pw = Math.round(rect.width * dpr), ph = Math.round(rect.height * dpr);
     if (specimenCanvas.width !== pw || specimenCanvas.height !== ph) {
