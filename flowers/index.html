@@ -4,71 +4,225 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fuzzy Bloom: animated flowers from your photo</title>
+<script>
+  // Mark the live-preview copy (?embed) before first paint, so its intro never flashes.
+  if (new URLSearchParams(location.search).has('embed')) document.documentElement.classList.add('embed');
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
+  /* Same graphite ramp, accent and type as the Breathe home page (../style.css). */
+  :root {
+    --bg-deep: #0f0f10;
+    --bg: #141415;
+    --surface: #19191b;
+    --raised: #232325;
+    --hairline: rgba(237, 237, 237, 0.08);
+    --hairline-strong: rgba(237, 237, 237, 0.16);
+    --text: #ededed;
+    --text-secondary: #a1a1a6;
+    --text-muted: #85858b;
+    --accent: #e09f67;
+    --negative: #e5484d;
+    --btn-bg: #ededed;
+    --btn-bg-hover: #ffffff;
+    --btn-text: #141415;
+    --sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
   [hidden] { display: none !important; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #000; color: #eee;
-    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--text);
+    font: 400 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
   #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 
-  .intro { position: fixed; inset: 0; display: grid; place-content: center; text-align: center;
-    padding: 24px; gap: 14px; }
-  .intro h1 { margin: 0; font-size: clamp(30px, 7vw, 52px); letter-spacing: -0.02em; font-weight: 700; }
-  .intro h1 span { color: #ff3d6e; }
-  .intro p { margin: 0 auto; max-width: 30em; color: #aaa; }
-  .intro .hint { font-size: 13px; color: #777; }
-  .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 8px 0; }
+  /* ---------- Intro: split screen, copy on the left, a live specimen on the right ---------- */
+  .intro { position: fixed; inset: 0; z-index: 2; overflow-y: auto; background: var(--bg); }
+  .intro-shell { min-height: 100%; max-width: 1200px; margin: 0 auto; padding: 0 32px 32px;
+    display: flex; flex-direction: column; }
 
-  .btn { appearance: none; border: 1px solid #444; background: #111; color: #eee; border-radius: 999px;
-    padding: 10px 18px; font: inherit; cursor: pointer; white-space: nowrap; }
-  .btn:hover { border-color: #888; }
-  .btn.primary { background: #ff3d6e; border-color: #ff3d6e; color: #fff; font-weight: 600; }
-  .btn.primary:hover { background: #ff5a83; }
-  .btn.rec-on { background: #c00; border-color: #c00; }
+  .topbar { height: 56px; flex-shrink: 0; display: flex; align-items: center;
+    border-bottom: 1px solid var(--hairline); }
+  .back { display: inline-flex; align-items: center; gap: 8px; height: 32px; margin-left: -8px; padding: 0 8px;
+    border-radius: 8px; color: var(--text-secondary); font: 500 14px/1 var(--sans); text-decoration: none;
+    transition: color 140ms var(--ease), background-color 140ms var(--ease); }
+  .back:hover { color: var(--text); background: var(--surface); }
+  .back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* While a flower plays the intro is gone, so a floating copy of the back link takes over. */
+  .back-float { position: fixed; top: 12px; left: 16px; margin: 0; z-index: 3; background: rgba(15, 15, 16, 0.6); }
+  #intro:not([hidden]) ~ .back-float { display: none; }
 
-  .bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px;
-    width: max-content; max-width: calc(100vw - 20px); padding: 10px 14px;
-    background: rgba(12, 12, 12, 0.78); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    border: 1px solid #2a2a2a; border-radius: 18px; font-size: 13px; }
-  .bar label { display: flex; align-items: center; gap: 8px; color: #bbb; }
-  .bar input[type=range] { width: 92px; accent-color: #ff3d6e; }
-  .bar .btn { padding: 7px 14px; }
+  .hero { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 1.04fr);
+    align-items: center; gap: 48px; padding: 32px 0 16px; }
+  .hero-copy { animation: enter 380ms var(--ease) both; }
 
-  .back { position: fixed; top: 14px; left: 16px; color: #888; text-decoration: none; font-size: 13px; z-index: 3; }
-  .back:hover { color: #fff; }
-  body.embed .intro, body.embed .bar, body.embed .back, body.embed .toast { display: none !important; }
-  .toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); max-width: calc(100vw - 24px);
-    background: #1b1b1b; border: 1px solid #333; padding: 10px 16px; border-radius: 12px; font-size: 14px;
-    text-align: center; z-index: 5; }
-  .veil { position: fixed; inset: 10px; border: 2px dashed #ff3d6e; border-radius: 20px; display: grid;
-    place-items: center; font-size: 22px; background: rgba(0, 0, 0, 0.6); z-index: 4; pointer-events: none; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font: 400 12px/16px var(--mono);
+    color: var(--text-muted); }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+
+  .hero-copy h1 { margin: 12px 0 0; max-width: 15ch; font: 400 clamp(38px, 4.6vw, 56px)/1.06 var(--serif);
+    letter-spacing: -0.025em; color: var(--text); }
+  .lede { margin: 16px 0 0; max-width: 42ch; font: 400 16px/24px var(--sans); color: var(--text-secondary); }
+
+  .actions { margin-top: 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .drop-hint { width: 100%; margin: 0; font: 400 13px/20px var(--sans); color: var(--text-muted); }
+
+  .facts { margin: 40px 0 0; padding: 24px 0 0; border-top: 1px solid var(--hairline); list-style: none;
+    display: grid; gap: 12px; max-width: 46ch; }
+  .facts li { display: grid; grid-template-columns: 16px 1fr; gap: 12px; align-items: start;
+    font: 400 13px/20px var(--sans); color: var(--text-secondary); }
+  .facts svg { margin-top: 2px; color: var(--text-muted); }
+
+  /* The one bright element: the sample bouquet, really running (flowers/?embed). */
+  .specimen { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; padding: 8px;
+    animation: enter 420ms var(--ease) 60ms both; }
+  .specimen-viewport { position: relative; width: 100%; aspect-ratio: 4 / 4.4;
+    max-height: min(560px, calc(100dvh - 192px)); border-radius: 8px; overflow: hidden; background: #000;
+    border: 1px solid var(--hairline); }
+  /* pointer-events: none keeps "drop an image anywhere" working over the preview */
+  .specimen-viewport iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
+    display: block; pointer-events: none; }
+  .specimen-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 8px 4px; font: 400 12px/16px var(--mono); font-variant-numeric: tabular-nums;
+    color: var(--text-muted); }
+  .specimen-status { display: inline-flex; align-items: center; gap: 8px; }
+
+  @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
+
+  /* ---------- Buttons ---------- */
+  .btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    height: 44px; padding: 0 20px; border-radius: 8px; border: 1px solid var(--hairline-strong);
+    background: var(--raised); color: var(--text); font: 500 14px/1 var(--sans); cursor: pointer;
+    white-space: nowrap; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease),
+      transform 140ms var(--ease); }
+  .btn:hover { background: #2b2b2e; }
+  .btn:active { transform: scale(0.98); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn.primary { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-text);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22); }
+  .btn.primary:hover { background: var(--btn-bg-hover); }
+
+  /* ---------- Control bar, shown once a flower is playing ---------- */
+  .bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 3;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 20px;
+    width: max-content; max-width: calc(100vw - 24px); padding: 8px 8px 8px 16px;
+    background: rgba(25, 25, 27, 0.92); border: 1px solid var(--hairline-strong); border-radius: 12px; }
+  .bar label { display: flex; align-items: center; gap: 8px; font: 400 12px/16px var(--mono);
+    color: var(--text-secondary); }
+  .bar input[type=range] { width: 92px; accent-color: var(--accent); }
+  .bar-actions { display: flex; gap: 8px; }
+  .bar .btn { height: 32px; padding: 0 12px; font-size: 13px; }
+  #rec::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--negative); }
+  #rec.rec-on::before { border-radius: 2px; }
+  #rec.rec-on { border-color: rgba(229, 72, 77, 0.5); font-variant-numeric: tabular-nums; }
+
+  /* ---------- Toast and drop veil ---------- */
+  .toast { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 5;
+    max-width: min(480px, calc(100vw - 24px)); padding: 12px 16px; border-radius: 12px;
+    background: var(--raised); border: 1px solid var(--hairline-strong); color: var(--text);
+    font: 400 14px/20px var(--sans); text-align: center; }
+  .veil { position: fixed; inset: 12px; z-index: 4; pointer-events: none; display: grid; place-items: center;
+    border: 1px dashed var(--accent); border-radius: 16px; background: rgba(15, 15, 16, 0.8);
+    font: 400 32px/1.1 var(--serif); color: var(--text); }
+
+  /* The ?embed copy is a bare preview: the flower and nothing else. */
+  .embed .intro, .embed .bar, .embed .back-float, .embed .toast, .embed .veil { display: none !important; }
+
+  @media (max-width: 880px) {
+    .intro-shell { padding: 0 20px 24px; }
+    .hero { grid-template-columns: 1fr; gap: 32px; padding: 48px 0 8px; }
+    .hero-copy h1 { font-size: clamp(36px, 9vw, 44px); }
+    .specimen-viewport { aspect-ratio: 4 / 3.6; max-height: 420px; }
+  }
+  @media (max-width: 520px) {
+    .actions .btn { flex: 1 1 100%; }
+    .bar { padding: 8px 12px; }
+    .bar input[type=range] { width: 72px; }
+    .specimen-bar { white-space: nowrap; }
+    .specimen-bar > span:last-child { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero-copy, .specimen { animation: none; }
+    .btn, .back { transition: none; }
+  }
 </style>
 </head>
 <body>
 <canvas id="stage"></canvas>
 
-<section id="intro" class="intro">
-  <h1>Fuzzy <span>Bloom</span></h1>
-  <p>Upload a flower and watch it come alive with fuzzy, glowing fibres.</p>
-  <div class="actions">
-    <button id="pick" class="btn primary">Choose a flower image</button>
-    <button id="sample" class="btn">Try a sample</button>
+<section id="intro" class="intro" aria-labelledby="intro-title">
+  <div class="intro-shell">
+    <header class="topbar">
+      <a class="back" href="../index.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+        <span>Breathe</span>
+      </a>
+    </header>
+
+    <main class="hero">
+      <div class="hero-copy">
+        <span class="eyebrow"><span class="status-dot" aria-hidden="true"></span>Fuzzy Bloom</span>
+        <h1 id="intro-title">Turn a flower photo into a swaying, fuzzy bloom</h1>
+        <p class="lede">Petals sway in a slow breeze while soft, glowing fibres grow along every edge.
+          Tune the fuzz, sway and glow, then record a clip.</p>
+
+        <div class="actions">
+          <button id="pick" class="btn primary" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>
+            <span>Choose a flower photo</span>
+          </button>
+          <button id="sample" class="btn" type="button">Try the sample</button>
+          <p class="drop-hint">or drop an image anywhere on this page</p>
+        </div>
+
+        <ul class="facts">
+          <li>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>Runs in your browser. Your photo is never uploaded</span>
+          </li>
+          <li>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <span>Cut-outs and flowers on plain black or white open instantly</span>
+          </li>
+          <li>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+            <span>Other photos are cut out by an AI model, a one-time 45&nbsp;MB download</span>
+          </li>
+        </ul>
+      </div>
+
+      <aside class="specimen" aria-label="Live preview of the sample bouquet">
+        <div class="specimen-viewport">
+          <iframe id="preview" title="Sample bouquet, animated" tabindex="-1" aria-hidden="true" data-src="index.html?embed"></iframe>
+        </div>
+        <div class="specimen-bar">
+          <span class="specimen-status"><span class="status-dot" aria-hidden="true"></span>Sample · lilies</span>
+          <span>Fuzz 65 · Sway 60 · Glow 45</span>
+        </div>
+      </aside>
+    </main>
   </div>
-  <p class="hint">Any flower photo works. Cut-outs and flowers on plain black or white load instantly;
-    other photos are cut out by an AI model that downloads once (about 45&nbsp;MB) the first time.<br>
-    You can also drop an image anywhere. Your image is processed in your browser and never uploaded.</p>
 </section>
 
 <div id="bar" class="bar" hidden>
   <label>Fuzz <input id="fuzz" type="range" min="0" max="100" value="65"></label>
   <label>Sway <input id="sway" type="range" min="0" max="100" value="60"></label>
   <label>Glow <input id="glow" type="range" min="0" max="100" value="45"></label>
-  <button id="rec" class="btn">● Record</button>
-  <button id="again" class="btn">New image</button>
+  <div class="bar-actions">
+    <button id="rec" class="btn" type="button">Record</button>
+    <button id="again" class="btn" type="button">New photo</button>
+  </div>
 </div>
 
-<a class="back" href="../index.html">← ASCII Portrait</a>
+<a class="back back-float" href="../index.html">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+  <span>Breathe</span>
+</a>
 
 <input id="file" type="file" accept="image/*" hidden>
 <div id="toast" class="toast" role="status" hidden></div>

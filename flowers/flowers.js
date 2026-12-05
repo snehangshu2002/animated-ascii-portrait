@@ -467,6 +467,8 @@
     layout();
     $('intro').hidden = true;
     $('bar').hidden = false;
+    const preview = $('preview');           // the intro's live sample; stop it once a real flower plays
+    if (preview) preview.remove();
   }
 
   // ---------------------------------------------------------------- layout
@@ -578,6 +580,11 @@
   if (EMBED) {
     document.body.classList.add('embed');
     makeSampleFlower().then(handleFile);
+  } else {
+    // Load the intro's live preview (this same page in ?embed mode) only here, never inside
+    // the embedded copy itself, so the iframe can't nest.
+    const preview = $('preview');
+    if (preview) preview.src = preview.dataset.src;
   }
 
   // ---------------------------------------------------------------- recording
@@ -617,7 +624,7 @@
     recBtn.classList.add('rec-on');
     const tick = () => {
       const s = Math.floor((performance.now() - recStart) / 1000);
-      recBtn.textContent = `■ Stop ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      recBtn.textContent = `Stop ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     };
     tick();
     recTimer = setInterval(tick, 500);
@@ -628,7 +635,7 @@
     recorder.stop();
     recorder = null;
     recBtn.classList.remove('rec-on');
-    recBtn.textContent = '● Record';
+    recBtn.textContent = 'Record';
   }
 
   // ---------------------------------------------------------------- sample flower
