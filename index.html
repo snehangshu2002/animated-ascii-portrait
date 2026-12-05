@@ -29,6 +29,11 @@
 
       <main class="hero">
         <section class="hero-copy">
+          <a class="announce" href="flowers/index.html">
+            <span class="announce-tag">New</span>
+            <span>Flower Bloom: animate any flower</span>
+            <span aria-hidden="true">→</span>
+          </a>
           <h1>Turn any photo into a living portrait</h1>
           <p class="lede">Breathes, blinks, tracks your cursor, and shifts between halftone dots and ASCII characters right in your browser</p>
 
@@ -70,6 +75,33 @@
           </div>
         </aside>
       </main>
+
+      <!-- Separate tool: Flower Bloom (flowers/). Independent of the Dots / ASCII portrait. -->
+      <section class="bloom" aria-labelledby="bloom-title">
+        <a class="bloom-preview" href="flowers/index.html" aria-label="Open Flower Bloom">
+          <iframe id="bloom-frame" data-src="flowers/index.html?embed" title="Flower Bloom live preview" tabindex="-1"></iframe>
+        </a>
+        <div class="bloom-copy">
+          <span class="eyebrow"><span class="status-dot" aria-hidden="true"></span>Flower Bloom</span>
+          <h2 id="bloom-title">Grow a fuzzy, glowing flower from any photo</h2>
+          <p class="lede">Upload a flower and it comes alive: petals sway in a gentle breeze while glowing fibres shimmer along every edge</p>
+          <ul class="bloom-points">
+            <li><span>Any photo</span>an AI model cuts the flower out, right in your browser</li>
+            <li><span>Fuzz, sway, glow</span>tune the look with three sliders</li>
+            <li><span>Record</span>save it as a video for your reels</li>
+          </ul>
+          <div class="actions">
+            <a class="button" href="flowers/index.html">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="9" r="2.2" />
+                <path d="M12 6.8C10.5 3.5 13.5 3.5 12 6.8M14.2 9c3.3-1.5 3.3 1.5 0 0M12 11.2c1.5 3.3-1.5 3.3 0 0M9.8 9C6.5 10.5 6.5 7.5 9.8 9" />
+                <path d="M12 11.5V21M12 17c-2-2-4-2-5-1.5M12 15c2-2 4-2 5-1.5" />
+              </svg>
+              <span>Open Flower Bloom</span>
+            </a>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 
@@ -84,6 +116,21 @@
 
   <div id="toast" hidden></div>
 
+  <script>
+    // Flower Bloom preview: load it only while the home screen is visible, so it never
+    // runs behind the portrait.
+    (() => {
+      const welcome = document.getElementById("welcome");
+      const frame = document.getElementById("bloom-frame");
+      if (!welcome || !frame) return;
+      const sync = () => {
+        const want = welcome.hidden ? "about:blank" : frame.dataset.src;
+        if (frame.getAttribute("src") !== want) frame.setAttribute("src", want);
+      };
+      new MutationObserver(sync).observe(welcome, { attributes: true, attributeFilter: ["hidden"] });
+      sync();
+    })();
+  </script>
   <script src="portrait.js"></script>
   <!-- Your own photo + settings (created by tools/embed-photo.js, never committed) -->
   <script src="my-portrait.js" onerror="this.remove()"></script>

@@ -478,3 +478,134 @@ body[data-theme="paper"] #toast {
     transition: none;
   }
 }
+
+/* ---------- Flower Bloom (separate tool in flowers/) ---------- */
+.announce {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: 400 13px/20px var(--sans);
+  text-decoration: none;
+  transition: border-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.announce:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.announce:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.announce-tag {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--btn-text);
+  font: 500 11px/20px var(--mono);
+  text-transform: uppercase;
+}
+
+.bloom {
+  display: grid;
+  grid-template-columns: minmax(360px, 1.04fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 48px;
+  margin-top: 24px;
+  padding: 40px 0 8px;
+  border-top: 1px solid var(--hairline);
+}
+
+.bloom-preview {
+  display: block;
+  position: relative;
+  aspect-ratio: 4 / 3.2;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--hairline);
+  outline-offset: 2px;
+}
+
+.bloom-preview:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.bloom-preview iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 12px/16px var(--mono);
+  color: var(--text-muted);
+}
+
+.bloom-copy h2 {
+  margin-top: 12px;
+  font: 400 clamp(30px, 3.4vw, 42px)/1.08 var(--serif);
+  letter-spacing: -0.02em;
+  color: var(--text);
+  max-width: 16ch;
+}
+
+.bloom-points {
+  margin-top: 24px;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+  font: 400 14px/20px var(--sans);
+  color: var(--text-secondary);
+}
+
+.bloom-points span {
+  color: var(--text);
+  font-weight: 500;
+  margin-right: 8px;
+}
+
+.bloom .actions {
+  margin-top: 28px;
+}
+
+.bloom .button {
+  text-decoration: none;
+}
+
+@media (max-width: 880px) {
+  .bloom {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding-top: 28px;
+  }
+
+  .bloom-copy {
+    order: -1;
+  }
+
+  .bloom-copy h2 {
+    font-size: 30px;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announce {
+    transition: none;
+  }
+}
