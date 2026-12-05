@@ -969,3 +969,250 @@ body[data-theme="paper"] #toast {
 .has-3d .specimen-status {
   white-space: nowrap;
 }
+
+/* ---------- Top bar: profile + GitHub repo links ---------- */
+.topbar-end {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.top-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  color: var(--text-secondary);
+  font: 500 13px/1 var(--sans);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 160ms var(--ease), border-color 160ms var(--ease), background-color 160ms var(--ease);
+}
+
+.top-link:hover {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+}
+
+.top-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.top-link--repo {
+  background: var(--btn-bg);
+  border-color: var(--btn-bg);
+  color: var(--btn-text);
+}
+
+.top-link--repo:hover {
+  background: var(--btn-bg-hover);
+  border-color: var(--btn-bg-hover);
+  color: var(--btn-text);
+}
+
+@media (max-width: 880px) {
+  .topbar-inner {
+    grid-template-columns: auto 1fr auto;
+    gap: 12px;
+  }
+
+  .topnav {
+    justify-self: center;
+  }
+}
+
+@media (max-width: 720px) {
+  .top-link {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .top-link span {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .topbar-inner {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .topnav a {
+    padding: 6px 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .top-link {
+    transition: none;
+  }
+}
+
+/* ---------- Shortcut chips are buttons, so they work by tap too ---------- */
+.keys li {
+  padding: 0;
+  border: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.key-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--text-secondary);
+  font: 400 12.5px/20px var(--sans);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 160ms var(--ease), border-color 160ms var(--ease), transform 140ms var(--ease);
+}
+
+.key-chip:hover {
+  color: var(--text);
+  border-color: var(--hairline-strong);
+}
+
+.key-chip:active {
+  transform: scale(0.97);
+}
+
+.key-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Portrait toolbar (touch screens and narrow windows) ---------- */
+#toolbar {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse), (max-width: 880px) {
+  #toolbar:not([hidden]) {
+    position: fixed;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 6;
+    display: flex;
+    gap: 2px;
+    max-width: calc(100vw - 16px);
+    padding: 6px;
+    border-radius: 20px;
+    border: 1px solid var(--hairline-strong);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    animation: toast-in 220ms var(--ease);
+  }
+
+  body.has-toolbar #toast {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+.tool {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  min-width: 52px;
+  min-height: 52px;
+  padding: 6px 6px 4px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font: 500 11px/14px var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease), transform 140ms var(--ease);
+}
+
+.tool:active {
+  transform: scale(0.94);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.tool:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.tool[aria-disabled="true"] {
+  opacity: 0.4;
+}
+
+.tool .tool-x,
+.tool .tool-label-cancel {
+  display: none;
+}
+
+.toolbar.is-calibrating [data-action="c"] {
+  background: var(--accent);
+  color: var(--btn-text);
+}
+
+.toolbar.is-calibrating [data-action="c"] .tool-x,
+.toolbar.is-calibrating [data-action="c"] .tool-label-cancel {
+  display: inline;
+}
+
+.toolbar.is-calibrating [data-action="c"] .tool-eye,
+.toolbar.is-calibrating [data-action="c"] .tool-label-default {
+  display: none;
+}
+
+/* Touch screens: no keyboard, so drop the key letters and the drag-and-drop hint, and give
+   the chips finger-sized targets. */
+@media (hover: none) and (pointer: coarse) {
+  .keys kbd,
+  .hint-drop {
+    display: none;
+  }
+
+  .key-chip {
+    min-height: 40px;
+    padding: 4px 16px;
+    font-size: 13.5px;
+  }
+}
+
+@media (max-width: 400px) {
+  .tool {
+    min-width: 46px;
+    font-size: 10.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .key-chip,
+  .tool {
+    transition: none;
+  }
+
+  #toolbar:not([hidden]) {
+    animation: none;
+  }
+}

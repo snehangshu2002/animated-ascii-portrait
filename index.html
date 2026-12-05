@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Breathe · living halftone and ASCII portraits</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -43,7 +43,21 @@
           <a href="#hero" data-section="hero">Portrait</a>
           <a href="#bloom" data-section="bloom">Flower Bloom</a>
         </nav>
-        <span class="topbar-meta"><span class="status-dot" aria-hidden="true"></span>Runs locally · Zero upload</span>
+        <div class="topbar-end">
+          <a class="top-link" href="https://github.com/snehangshu2002" target="_blank" rel="noopener" aria-label="Made by snehangshu2002, GitHub profile">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" />
+            </svg>
+            <span>@snehangshu2002</span>
+          </a>
+          <a class="top-link top-link--repo" href="https://github.com/snehangshu2002/animated-ascii-portrait" target="_blank" rel="noopener" aria-label="Source code on GitHub">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+            </svg>
+            <span>GitHub</span>
+          </a>
+        </div>
       </div>
       <span class="topbar-progress" aria-hidden="true"></span>
     </header>
@@ -69,15 +83,16 @@
               <span>Choose a photo</span>
               <input id="picker" type="file" accept="image/*,.avif,.webp,.svg,.heic" hidden />
             </label>
-            <span class="drop-hint">or drop an image anywhere</span>
+            <span class="drop-hint"><span class="hint-drop">or drop an image anywhere · </span>runs locally, nothing is uploaded</span>
           </div>
 
-          <ul class="keys" aria-label="Keyboard shortcuts">
-            <li><kbd>C</kbd><span>Set up eyes</span></li>
-            <li><kbd>M</kbd><span>Dots / ASCII</span></li>
-            <li><kbd>P</kbd><span>Palette</span></li>
-            <li><kbd>T</kbd><span>Theme</span></li>
-            <li><kbd>S</kbd><span>Save frame</span></li>
+          <!-- Each shortcut is also a button, so it works by tap on phones (animated-ascii.js). -->
+          <ul class="keys" aria-label="Shortcuts">
+            <li><button type="button" class="key-chip" data-action="c"><kbd>C</kbd><span>Set up eyes</span></button></li>
+            <li><button type="button" class="key-chip" data-action="m"><kbd>M</kbd><span>Dots / ASCII</span></button></li>
+            <li><button type="button" class="key-chip" data-action="p"><kbd>P</kbd><span>Palette</span></button></li>
+            <li><button type="button" class="key-chip" data-action="t"><kbd>T</kbd><span>Theme</span></button></li>
+            <li><button type="button" class="key-chip" data-action="s"><kbd>S</kbd><span>Save frame</span></button></li>
           </ul>
         </section>
 
@@ -142,6 +157,51 @@
   <div id="dropzone" aria-hidden="true"><span>Drop photo to render</span></div>
 
   <div id="toast" hidden></div>
+
+  <!-- Portrait toolbar: the keyboard shortcuts as buttons, shown on touch screens and narrow
+       windows once a photo is open (animated-ascii.js keeps its state in sync). -->
+  <nav id="toolbar" class="toolbar" aria-label="Portrait controls" hidden>
+    <button type="button" class="tool" data-action="c">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path class="tool-eye" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle class="tool-eye" cx="12" cy="12" r="3" />
+        <path class="tool-x" d="M6 6l12 12M18 6L6 18" />
+      </svg>
+      <span class="tool-label-default">Eyes</span><span class="tool-label-cancel">Cancel</span>
+    </button>
+    <button type="button" class="tool" data-action="m">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <circle cx="6" cy="6" r="2" /><circle cx="12" cy="6" r="1.4" /><circle cx="18" cy="6" r="0.9" />
+        <circle cx="6" cy="12" r="1.4" /><circle cx="12" cy="12" r="2" /><circle cx="18" cy="12" r="1.4" />
+        <circle cx="6" cy="18" r="0.9" /><circle cx="12" cy="18" r="1.4" /><circle cx="18" cy="18" r="2" />
+      </svg>
+      <span>Style</span>
+    </button>
+    <button type="button" class="tool" data-action="p">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.9 1.6-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.1-4-7.3-9-7.3z" />
+        <circle cx="7.5" cy="11" r="1" fill="currentColor" /><circle cx="10.5" cy="7" r="1" fill="currentColor" /><circle cx="15" cy="7.5" r="1" fill="currentColor" />
+      </svg>
+      <span>Palette</span>
+    </button>
+    <button type="button" class="tool" data-action="t">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" />
+      </svg>
+      <span>Theme</span>
+    </button>
+    <button type="button" class="tool" data-action="s">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 4v11M7 10l5 5 5-5" /><path d="M5 19h14" />
+      </svg>
+      <span>Save</span>
+    </button>
+    <button type="button" class="tool" data-action="new">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" />
+      </svg>
+      <span>New photo</span>
+    </button>
+  </nav>
 
   <script src="portrait.js"></script>
   <!-- Your own photo + settings (created by tools/embed-photo.js, never committed) -->

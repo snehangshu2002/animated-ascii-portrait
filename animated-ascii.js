@@ -27,6 +27,10 @@
   const ATLAS_PAD = 2;                 // transparent margin around each circle to prevent bleed
   const ATLAS_DRAW = ATLAS_SLOT - ATLAS_PAD * 2;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Phones and tablets have no keyboard: every shortcut also has a button (home screen chips and
+  // the portrait toolbar), and messages say "tap" and name buttons instead of keys.
+  const touch = matchMedia("(hover: none) and (pointer: coarse)").matches;
+  const tapWord = touch ? "tap" : "click";
 
   const canvas = document.getElementById("portrait");
   const ctx = canvas.getContext("2d", { alpha: false });
@@ -800,6 +804,7 @@
   // ---------- Draw one frame ----------
   function frame(now) {
     requestAnimationFrame(frame);
+    syncToolbar();
     if (document.hidden || !cells.length) {
       lastNow = now;
       if (!cells.length) {
@@ -1428,7 +1433,9 @@
       () => {
         setTimeout(() => {
           if (calib) return;
-          showToast("Image loaded. Press <b>C</b> to calibrate eyes/chin for portraits, or <b>M</b> to switch Dots / ASCII");
+          showToast(touch
+            ? "Image loaded. Tap <b>Set up eyes</b> to turn on blinking and eye tracking, or <b>Dots / ASCII</b> to switch style"
+            : "Image loaded. Press <b>C</b> to calibrate eyes/chin for portraits, or <b>M</b> to switch Dots / ASCII");
           setTimeout(() => { if (!calib) showToast(""); }, 7000);
         }, style === "dots" ? 3800 : 3400);
       },
@@ -1747,12 +1754,12 @@
     if (!image) return;
     calib = { pts: [] };
     animTime = 60;
-    showToast(`Set-up 1/3: click ${CALIB_STEPS[0]}. <span class="dim">(Esc to cancel)</span>`);
+    showToast(`Set-up 1/3: ${tapWord} ${CALIB_STEPS[0]}. <span class="dim">(${touch ? "tap Cancel below to stop" : "Esc to cancel"})</span>`);
   }
   function calibClick(x, y) {
     calib.pts.push([(x - offsetX) / (cols * cellW), (y - offsetY) / (rows * cellH)]);
     const n = calib.pts.length;
-    if (n < 3) { showToast(`Set-up ${n + 1}/3: click ${CALIB_STEPS[n]}.`); return; }
+    if (n < 3) { showToast(`Set-up ${n + 1}/3: ${tapWord} ${CALIB_STEPS[n]}.`); return; }
     const [[lx, ly], [rx, ry], [, chinY]] = calib.pts;
     const dx = Math.max(Math.abs(rx - lx), 0.06), eyeY = (ly + ry) / 2, aspect = image.width / image.height;
     const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -1766,7 +1773,7 @@
     const code = `eyes: [\n    ${JSON.stringify(eyesSet[0])},\n    ${JSON.stringify(eyesSet[1])}\n  ],\n  face: ${JSON.stringify(faceSet)},`
       .replace(/"(\w+)":/g, "$1: ").replace(/,(?=\w)/g, ", ");
     if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
-    showToast(`Eye tracking and blinking enabled. Paste into <b>my-portrait.js</b> (or portrait.js) to keep:<pre>${code}</pre><span class="dim">Press D to verify alignment · Click anywhere to dismiss</span>`);
+    showToast(`Eye tracking and blinking enabled. Paste into <b>my-portrait.js</b> (or portrait.js) to keep:<pre>${code}</pre><span class="dim">${touch ? "Tap anywhere to dismiss" : "Press D to verify alignment · Click anywhere to dismiss"}</span>`);
     calib = { done: true };
   }
 
@@ -1779,7 +1786,7 @@
   document.addEventListener("pointerleave", () => { mouse.active = false; });
   window.addEventListener("blur", () => { mouse.active = false; });
   window.addEventListener("pointerdown", (e) => {
-    if (e.target.closest && e.target.closest("#welcome, #toast pre")) return;
+    if (e.target.closest && e.target.closest("#welcome, #toast pre, #toolbar")) return;
     if (calib && calib.done) { calib = null; showToast(""); return; }
     if (calib) { calibClick(e.clientX, e.clientY); return; }
     setMouse(e.clientX, e.clientY);
@@ -1791,30 +1798,56 @@
     if (!document.hidden) lastNow = performance.now();
   });
 
-  window.addEventListener("keydown", (e) => {
-    const k = e.key.toLowerCase();
+  // ---------- Actions: one place for keyboard shortcuts and their buttons ----------
+  const flash = (html, ms = 1800) => {
+    if (calib) return;
+    showToast(html);
+    clearTimeout(paletteToastTimer);
+    paletteToastTimer = setTimeout(() => { if (!calib) showToast(""); }, ms);
+  };
+  const needPhoto = (what) => flash(`Choose a photo first, then ${touch ? "tap" : "use"} <b>${what}</b>`, 2600);
+
+  // Save the current frame. On phones this opens the share sheet (Save Image / Photos);
+  // elsewhere it downloads a PNG. The image is built synchronously so the share call still
+  // counts as part of the tap (browsers refuse to share outside a user gesture).
+  function saveFrame() {
+    const dpr = canvas.width / window.innerWidth;
+    const out = document.createElement("canvas");
+    out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
+    out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
+    const name = "animated-ascii-portrait.png";
+    const dataUrl = out.toDataURL("image/png");
+    if (touch && navigator.canShare) {
+      const bytes = atob(dataUrl.split(",")[1]);
+      const buf = new Uint8Array(bytes.length);
+      for (let i = 0; i < bytes.length; i++) buf[i] = bytes.charCodeAt(i);
+      const file = new File([buf], name, { type: "image/png" });
+      if (navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: "My portrait" }).catch(() => { /* closed or refused */ });
+        return;
+      }
+    }
+    const a = document.createElement("a");
+    a.download = name; a.href = dataUrl; a.click();
+    flash("Frame saved as <b>animated-ascii-portrait.png</b>");
+  }
+
+  function runAction(k) {
     if (k === "t") {
       theme = theme === "dark" ? "paper" : "dark";
       try { localStorage.setItem("ascii-theme", theme); } catch (err) { /* storage blocked */ }
       applyTheme();
     }
-    if (k === "s" && image) {
-      const dpr = canvas.width / window.innerWidth;
-      const out = document.createElement("canvas");
-      out.width = Math.round(stage.w * dpr); out.height = Math.round(stage.h * dpr);
-      out.getContext("2d").drawImage(canvas, stage.x * dpr, stage.y * dpr, out.width, out.height, 0, 0, out.width, out.height);
-      const a = document.createElement("a");
-      a.download = "animated-ascii-portrait.png"; a.href = out.toDataURL("image/png"); a.click();
+    if (k === "s") {
+      if (image) saveFrame(); else needPhoto("Save frame");
     }
-    if (k === "p" && theme === "dark" && image) {
+    if (k === "p") {
+      if (!image) { needPhoto("Palette"); return; }
+      if (theme !== "dark") { flash(`Palettes work in the dark theme. ${touch ? "Tap <b>Theme</b>" : "Press <b>T</b>"} to switch back`, 2600); return; }
       paletteIndex = clampIndex(paletteIndex + 1);
       try { localStorage.setItem("ascii-palette-v2", String(paletteIndex)); } catch (err) { /* storage blocked */ }
       applyTheme();
-      if (!calib) {
-        showToast(`Palette: <b>${PALETTES[paletteIndex].name}</b> <span class="dim">${paletteIndex + 1}/${PALETTES.length} · P for next</span>`);
-        clearTimeout(paletteToastTimer);
-        paletteToastTimer = setTimeout(() => { if (!calib) showToast(""); }, 1800);
-      }
+      flash(`Palette: <b>${PALETTES[paletteIndex].name}</b> <span class="dim">${paletteIndex + 1}/${PALETTES.length} · ${touch ? "tap again for next" : "P for next"}</span>`);
     }
     if (k === "r" && image) { needsStartReset = true; }
     if (k === "m") {
@@ -1827,17 +1860,49 @@
       if (image) {
         build();
         needsStartReset = true;
-        if (!calib) {
-          showToast(`Style: <b>${style === "dots" ? "Halftone dots" : "ASCII characters"}</b> <span class="dim">M to switch</span>`);
-          clearTimeout(paletteToastTimer);
-          paletteToastTimer = setTimeout(() => { if (!calib) showToast(""); }, 1800);
-        }
+        flash(`Style: <b>${style === "dots" ? "Halftone dots" : "ASCII characters"}</b>${touch ? "" : ' <span class="dim">M to switch</span>'}`);
       }
     }
     if (k === "d" && image) debug = !debug;
-    if (k === "c" && image) startCalib();
+    if (k === "c") {
+      if (image) startCalib(); else needPhoto("Set up eyes");
+    }
     if (k === "escape" && calib) { calib = null; showToast(""); }
+    if (k === "new" && picker) picker.click();
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    runAction(e.key.toLowerCase());
   });
+
+  // Buttons: home screen shortcut chips and the portrait toolbar.
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest("[data-action]");
+    if (!btn) return;
+    e.preventDefault();
+    if (calib && calib.done) { calib = null; showToast(""); }   // a finished set-up message closes on any button
+    // The toolbar's eyes button becomes Cancel while setting up.
+    const action = btn.dataset.action === "c" && calib && !calib.done ? "escape" : btn.dataset.action;
+    runAction(action);
+  });
+
+  // Toolbar state: shown with a photo, Cancel while setting up, Palette dimmed in Paper theme.
+  const toolbar = document.getElementById("toolbar");
+  let toolbarState = "";
+  function syncToolbar() {
+    if (!toolbar) return;
+    const on = !!image && !!welcome && welcome.hidden;
+    const setting = !!calib && !calib.done;
+    const next = `${on}|${setting}|${theme}`;
+    if (next === toolbarState) return;
+    toolbarState = next;
+    toolbar.hidden = !on;
+    document.body.classList.toggle("has-toolbar", on);
+    toolbar.classList.toggle("is-calibrating", setting);
+    const pal = toolbar.querySelector('[data-action="p"]');
+    if (pal) pal.setAttribute("aria-disabled", theme === "dark" ? "false" : "true");
+  }
 
   let paletteToastTimer;
   let resizeTimer;

@@ -109,6 +109,12 @@ In `animated-ascii.js` you can also change:
 | `R` | Replay the intro |
 | Drop a photo | Load a different photo instantly |
 
+**On a phone or tablet:** no keyboard needed. The shortcut chips on the home screen are buttons,
+and once a photo is open a toolbar at the bottom has **Eyes** (set-up; it turns into **Cancel**
+while you tap the eyes and chin), **Style**, **Palette**, **Theme**, **Save** (opens the share
+sheet, so you can save straight to Photos) and **New photo**. The toolbar also appears in narrow
+desktop windows.
+
 ## What's alive
 
 - **Interactive home screen specimen**: live studio portrait preview in a Graphite darkroom layout
