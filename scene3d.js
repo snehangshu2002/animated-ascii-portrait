@@ -323,10 +323,6 @@ function createTimelines() {
     .to(state, { morph: 1, ease: "none" }, 0)
     .to(state, { camY: 0.6, camZ: 7.6, turn: -0.5, ease: "power1.inOut" }, 0);
 
-  // Screen 2 -> finale: pull back and dim so the call to action reads clearly.
-  gsap.to(state, { camZ: 10, fade: 0.35, ease: "none",
-    scrollTrigger: { trigger: ".finale", start: "top bottom", end: "bottom bottom", scrub } });
-
   if (reduceMotion) return;
   // UI layer: hero copy drifts up and fades as you leave screen 1; screen 2 copy rises in.
   // fromTo with explicit start values: the CSS entrance animation may still be running when
@@ -335,8 +331,6 @@ function createTimelines() {
     scrollTrigger: { trigger: "#hero", start: "center 40%", end: "bottom top", scrub: true } });
   gsap.from(".bloom-copy > *", { y: 32, opacity: 0, duration: 0.9, stagger: 0.08, ease: "power3.out",
     scrollTrigger: { trigger: "#bloom", start: "top 60%" } });
-  gsap.from(".finale > *", { y: 24, opacity: 0, duration: 0.8, stagger: 0.08, ease: "power3.out",
-    scrollTrigger: { trigger: ".finale", start: "top 80%" } });
   gsap.to(state, { intro: 0, duration: 2.6, ease: "power3.out", delay: 0.15 });
 }
 

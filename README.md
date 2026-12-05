@@ -144,6 +144,7 @@ In `animated-ascii.js` you can also change:
 | `index.html` | The page |
 | `style.css` | Layout, welcome screen and messages |
 | `animated-ascii.js` | Everything else: photo → characters, animation, interaction (commented) |
+| `ui.js` | Home screen UI: the ASCII decode headline animation and the glass top bar |
 | `scene3d.js` | Home screen 3D: the portrait as a Three.js particle field that morphs into a flower as you scroll (GSAP ScrollTrigger) |
 | `vendor/` | Three.js and GSAP, unmodified copies (versions in `vendor/VERSIONS.txt`), so there's no CDN and no build step |
 | `portrait.js` | Default settings, no photo (safe to commit) |
